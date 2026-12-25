@@ -17,6 +17,7 @@ public partial class App : System.Windows.Application
         string? initialTab = null;
         string? seedHardChars = null;
         string? initialHardFilter = null;
+        bool? forceSimplified = null;
 
         for (int i = 0; i < e.Args.Length; i++)
         {
@@ -39,6 +40,10 @@ public partial class App : System.Windows.Application
             else if (e.Args[i].Equals("--hard-filter", StringComparison.OrdinalIgnoreCase) && i + 1 < e.Args.Length)
             {
                 initialHardFilter = e.Args[++i];
+            }
+            else if (e.Args[i].Equals("--simplified", StringComparison.OrdinalIgnoreCase))
+            {
+                forceSimplified = true;
             }
         }
 
@@ -98,7 +103,8 @@ public partial class App : System.Windows.Application
             screenshotPath,
             initialTab,
             seedHardChars,
-            initialHardFilter);
+            initialHardFilter,
+            forceSimplified);
         MainWindow = window;
         window.Show();
     }

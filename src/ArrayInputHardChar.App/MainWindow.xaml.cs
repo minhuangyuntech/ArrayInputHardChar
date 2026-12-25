@@ -47,6 +47,10 @@ public partial class MainWindow : Window
     private IReadOnlyList<CharLookupResult> _currentDisplayedResults = Array.Empty<CharLookupResult>();
     private string? _selectedCharacter;
     private CodeEntry? _selectedCode;
+    private string? _selectedCodeContextLabel;
+
+    private bool IsSimplified => _state.UseSimplifiedChinese;
+    private string T(string trad, string simp) => IsSimplified ? simp : trad;
 
     private sealed record KeyTileElements(
         Border Border,
@@ -61,7 +65,8 @@ public partial class MainWindow : Window
         string? screenshotPath = null,
         string? initialTab = null,
         string? seedHardChars = null,
-        string? initialHardFilter = null)
+        string? initialHardFilter = null,
+        bool? forceSimplified = null)
     {
         InitializeComponent();
 
@@ -74,7 +79,11 @@ public partial class MainWindow : Window
         _seedHardChars = seedHardChars;
         _initialHardFilter = initialHardFilter;
 
-        // Upgrade legacy small default window size to fit enlarged fonts cleanly.
+        if (forceSimplified.HasValue)
+        {
+            _state.UseSimplifiedChinese = forceSimplified.Value;
+        }
+
         if (Math.Abs(_state.WindowWidth - 440) < 1 && Math.Abs(_state.WindowHeight - 600) < 1)
         {
             _state.WindowWidth = 520;
@@ -115,6 +124,7 @@ public partial class MainWindow : Window
 
         Topmost = _state.Topmost;
         Opacity = _state.WindowOpacity;
+        SimplifiedToggle.IsChecked = _state.UseSimplifiedChinese;
         PinToggle.IsChecked = _state.Topmost;
         WatchToggle.IsChecked = _state.ClipboardWatchEnabled;
         KeyboardToggle.IsChecked = _state.ShowKeyboard;
@@ -123,9 +133,52 @@ public partial class MainWindow : Window
         KeyboardContainer.Visibility = _state.ShowKeyboard ? Visibility.Visible : Visibility.Collapsed;
         OpacityButton.Content = $"{(int)Math.Round(_state.WindowOpacity * 100)}%";
 
+        ApplyLocalization();
+        StatusText.Text = T(
+            $"已載入 {_lookupService.UniqueCharacterCount:N0} 字（Unicode 18.0 行列30大字集）",
+            $"已载入 {_lookupService.UniqueCharacterCount:N0} 字（Unicode 18.0 行列30大字集）");
+    }
+
+    private void ApplyLocalization()
+    {
+        SimplifiedToggle.Content = IsSimplified ? "简" : "繁";
+        SimplifiedToggle.ToolTip = T(
+            "目前為繁體模式，點此切換為簡體介面與簡體字形對照（附繁碼打簡參考）",
+            "当前为简体模式，点击切换为繁体界面与繁体字形");
+
+        PinToggle.Content = T("置頂", "置顶");
+        PinToggle.ToolTip = T("固定在所有視窗最上層", "固定在所有窗口最上层");
+        WatchToggle.Content = T("監聽", "监听");
+        WatchToggle.ToolTip = T("開啟後，任何視窗 Ctrl+C 複製中文就會自動查詢", "开启后，任意窗口 Ctrl+C 复制中文即可自动查询");
+        KeyboardToggle.Content = T("鍵盤", "键盘");
+        KeyboardToggle.ToolTip = T("顯示 / 收合行列30 迷你鍵盤示意圖", "显示 / 收起行列30 迷你键盘示意图");
+        OpacityButton.ToolTip = T("切換視窗透明度（97% / 90% / 82%）", "切换窗口透明度（97% / 90% / 82%）");
+
+        PlaceholderText.Text = T("貼上或輸入中文（支援多字）…", "粘贴或输入中文（支持多字，自动对照简体）…");
+        PasteQueryButton.Content = T("貼上查詢", "粘贴查询");
+        PasteQueryButton.ToolTip = T("讀取剪貼簿並立即查詢字根", "读取剪贴板并立即查询字根");
+
+        ResultsTab.Content = T("查詢結果", "查询结果");
+        DedupToggle.Content = T("去重複", "去重复");
+        DedupToggle.ToolTip = T("自動過濾重複字元", "自动过滤重复字符");
+        AddAllHardButton.Content = T("＋全加難字", "＋全加难字");
+        AddAllHardButton.ToolTip = T("將目前查詢結果全部加入難字表", "将当前查询结果全部加入难字表");
+
+        HardCharFilterPlaceholder.Text = T(
+            "難字表速查：輸入字、鍵位(4↓/7-)或按鍵(vof)…",
+            "难字表速查：输入字、键位(4↓/7-)或按键(vof)…");
+        QuickModeToggle.Content = _state.HardCharQuickMode
+            ? T("速查表", "速查表")
+            : T("詳細卡", "详细卡");
+        QuickModeToggle.ToolTip = T("切換緊湊速查表 / 完整詳細卡片", "切换紧凑速查表 / 完整详细卡片");
+
+        HotkeyHintText.Text = _hotkeyRegistered
+            ? T("熱鍵 Ctrl+Alt+A", "热键 Ctrl+Alt+A")
+            : T("熱鍵 Ctrl+Alt+A", "热键 Ctrl+Alt+A");
+
         UpdateTabLabels();
         UpdateToolbarVisibility();
-        StatusText.Text = $"已載入 {_lookupService.UniqueCharacterCount:N0} 字（Unicode 18.0 行列30大字集）";
+        _trayManager?.UpdateStates(_state.Topmost, _state.ClipboardWatchEnabled, _state.UseSimplifiedChinese);
     }
 
     private static bool IsWithinVirtualScreen(double left, double top)
@@ -153,7 +206,9 @@ public partial class MainWindow : Window
                 NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT | NativeMethods.MOD_NOREPEAT,
                 NativeMethods.VK_A);
 
-            HotkeyHintText.Text = _hotkeyRegistered ? "熱鍵 Ctrl+Alt+A" : "熱鍵已被佔用";
+            HotkeyHintText.Text = _hotkeyRegistered
+                ? T("熱鍵 Ctrl+Alt+A", "热键 Ctrl+Alt+A")
+                : T("熱鍵已被佔用", "热键已被占用");
 
             if (_state.ClipboardWatchEnabled)
             {
@@ -228,7 +283,7 @@ public partial class MainWindow : Window
 
     private void InitTrayIcon()
     {
-        _trayManager = new TrayIconManager(_state.Topmost, _state.ClipboardWatchEnabled);
+        _trayManager = new TrayIconManager(_state.Topmost, _state.ClipboardWatchEnabled, _state.UseSimplifiedChinese);
         _trayManager.ToggleWindowRequested += () => Dispatcher.Invoke(ToggleVisibilityAndFocus);
         _trayManager.PasteAndQueryRequested += () => Dispatcher.Invoke(() =>
         {
@@ -244,6 +299,11 @@ public partial class MainWindow : Window
         {
             WatchToggle.IsChecked = !(WatchToggle.IsChecked ?? false);
             WatchToggle_Click(this, new RoutedEventArgs());
+        });
+        _trayManager.ToggleSimplifiedRequested += () => Dispatcher.Invoke(() =>
+        {
+            SimplifiedToggle.IsChecked = !(SimplifiedToggle.IsChecked ?? false);
+            SimplifiedToggle_Click(this, new RoutedEventArgs());
         });
         _trayManager.ExitRequested += () => Dispatcher.Invoke(ExitApplication);
     }
@@ -286,7 +346,7 @@ public partial class MainWindow : Window
         _lastClipboardText = text;
         ResultsTab.IsChecked = true;
         SetQueryTextAndLookup(trimmed, recordHistory: true);
-        StatusText.Text = $"已從剪貼簿自動查詢 {trimmed.Length} 字";
+        StatusText.Text = T($"已從剪貼簿自動查詢 {trimmed.Length} 字", $"已从剪贴板自动查询 {trimmed.Length} 字");
 
         if (!IsVisible)
         {
@@ -436,10 +496,11 @@ public partial class MainWindow : Window
         }
     }
 
-    private void HighlightKeyboard(string? character, CodeEntry? code)
+    private void HighlightKeyboard(string? character, CodeEntry? code, string? contextLabel = null)
     {
         _selectedCharacter = character;
         _selectedCode = code;
+        _selectedCodeContextLabel = contextLabel;
 
         foreach (var tile in _keyboardTiles.Values)
         {
@@ -455,7 +516,9 @@ public partial class MainWindow : Window
 
         if (character is null || code is null)
         {
-            KeyboardSummaryText.Text = "點選上方任一字元或編碼，於下方 30 鍵標示按鍵順序";
+            KeyboardSummaryText.Text = T(
+                "點選上方任一字元或編碼，於下方 30 鍵標示按鍵順序",
+                "点击上方任意字符或编码，在下方 30 键标示按键顺序");
             return;
         }
 
@@ -475,13 +538,16 @@ public partial class MainWindow : Window
             list.Add(step.StepNumber);
         }
 
-        (string bgHex, string borderHex, string fgHex, string subHex) = code.Kind switch
-        {
-            CodeKind.Special => ("#F59E0B", "#FDE68A", "#0F172A", "#451A03"),
-            CodeKind.ShortCode1 => ("#818CF8", "#C7D2FE", "#0F172A", "#1E1B4B"),
-            CodeKind.ShortCode2 => ("#60A5FA", "#BFDBFE", "#0F172A", "#172554"),
-            _ => ("#14B8A6", "#99F6E4", "#042F2E", "#134E4A")
-        };
+        bool isVariantContext = !string.IsNullOrEmpty(contextLabel);
+        (string bgHex, string borderHex, string fgHex, string subHex) = isVariantContext
+            ? ("#E879F9", "#F5D0FE", "#2E1065", "#4A044E")
+            : code.Kind switch
+            {
+                CodeKind.Special => ("#F59E0B", "#FDE68A", "#0F172A", "#451A03"),
+                CodeKind.ShortCode1 => ("#818CF8", "#C7D2FE", "#0F172A", "#1E1B4B"),
+                CodeKind.ShortCode2 => ("#60A5FA", "#BFDBFE", "#0F172A", "#172554"),
+                _ => ("#14B8A6", "#99F6E4", "#042F2E", "#134E4A")
+            };
 
         foreach (var (rawKey, orders) in ordersByKey)
         {
@@ -501,10 +567,11 @@ public partial class MainWindow : Window
 
         string stepBreakdown = string.Join(" → ", code.Steps.Select(s =>
             $"{FormatStepNumber(s.StepNumber)}{s.ArrayNotation}({s.KeyCap})"));
-        string suffix = code.Kind is CodeKind.ShortCode1 or CodeKind.ShortCode2
-            ? $" ＋ {code.CandidateHint}"
+        string suffix = !isVariantContext && code.Kind is CodeKind.ShortCode1 or CodeKind.ShortCode2
+            ? $" ＋ {code.GetCandidateHint(IsSimplified)}"
             : "";
-        KeyboardSummaryText.Text = $"「{character}」{code.KindLabel}：{stepBreakdown}{suffix}";
+        string label = contextLabel ?? code.GetKindLabel(IsSimplified);
+        KeyboardSummaryText.Text = $"「{character}」{label}：{stepBreakdown}{suffix}";
     }
 
     private static string FormatStepNumber(int n) =>
@@ -544,7 +611,9 @@ public partial class MainWindow : Window
         HardCharQuickBar.Visibility = isHardTab ? Visibility.Visible : Visibility.Collapsed;
         DedupToggle.Visibility = isResultsTab ? Visibility.Visible : Visibility.Collapsed;
         AddAllHardButton.Visibility = isResultsTab ? Visibility.Visible : Visibility.Collapsed;
-        CopyAllButton.Content = isHardTab ? "複製難字表" : "複製全部";
+        CopyAllButton.Content = isHardTab
+            ? T("複製難字表", "复制难字表")
+            : T("複製全部", "复制全部");
     }
 
     private void RenderCurrentView()
@@ -557,7 +626,9 @@ public partial class MainWindow : Window
         }
         else if (HistoryTab.IsChecked == true)
         {
-            RenderCharacterList(_state.RecentHistory, "尚無最近查詢紀錄。\n貼上或輸入中文後即會自動記錄。");
+            RenderCharacterList(
+                _state.RecentHistory,
+                T("尚無最近查詢紀錄。\n貼上或輸入中文後即會自動記錄。", "暂无最近查询记录。\n粘贴或输入中文后会自动记录。"));
         }
         else
         {
@@ -576,18 +647,25 @@ public partial class MainWindow : Window
             return;
         }
 
-        var results = _lookupService.LookupText(text, deduplicate: _state.DeduplicateChars);
+        var results = _lookupService.LookupText(
+            text,
+            deduplicate: _state.DeduplicateChars,
+            simplifiedMode: IsSimplified);
         _currentDisplayedResults = results;
 
         if (recordHistory && results.Count > 0)
         {
-            UserDataStore.AddHistory(_state, results.Where(r => r.Found).Select(r => r.Character));
+            UserDataStore.AddHistory(_state, results.Where(r => r.Found).Select(r => r.SourceCharacter ?? r.Character));
             UpdateTabLabels();
             SaveState();
         }
 
-        RenderResultCards(results, "未偵測到可查詢的中文字或符號。");
-        StatusText.Text = $"查詢完成：共 {results.Count} 字（命中 {results.Count(r => r.Found)} 字）";
+        RenderResultCards(
+            results,
+            T("未偵測到可查詢的中文字或符號。", "未检测到可查询的中文字或符号。"));
+        StatusText.Text = T(
+            $"查詢完成：共 {results.Count} 字（命中 {results.Count(r => r.Found)} 字）",
+            $"查询完成：共 {results.Count} 字（命中 {results.Count(r => r.Found)} 字，简体模式）");
     }
 
     private void RenderHardCharSheet()
@@ -597,12 +675,12 @@ public partial class MainWindow : Window
             _currentDisplayedResults = Array.Empty<CharLookupResult>();
             RenderEmptyHardCharGuide();
             HighlightKeyboard(null, null);
-            StatusText.Text = "難字表目前為空";
+            StatusText.Text = T("難字表目前為空", "难字表当前为空");
             return;
         }
 
         string filter = HardCharFilterBox.Text;
-        var filtered = _lookupService.FilterHardChars(_state.Favorites, filter);
+        var filtered = _lookupService.FilterHardChars(_state.Favorites, filter, simplifiedMode: IsSimplified);
         _currentDisplayedResults = filtered;
 
         if (filtered.Count == 0)
@@ -610,7 +688,9 @@ public partial class MainWindow : Window
             ResultsPanel.Children.Clear();
             ResultsPanel.Children.Add(new TextBlock
             {
-                Text = $"難字表中找不到符合「{filter.Trim()}」的字。\n可輸入中文字、行列鍵位（如 4↓ 或 7-）或英數按鍵（如 vof）。",
+                Text = T(
+                    $"難字表中找不到符合「{filter.Trim()}」的字。\n可輸入中文字、行列鍵位（如 4↓ 或 7-）或英數按鍵（如 vof）。",
+                    $"难字表中找不到符合「{filter.Trim()}」的字。\n可输入中文字、行列键位（如 4↓ 或 7-）或英数按键（如 vof）。"),
                 Foreground = CreateBrush("#94A3B8"),
                 FontSize = 14.5,
                 TextAlignment = TextAlignment.Center,
@@ -618,7 +698,7 @@ public partial class MainWindow : Window
                 Margin = new Thickness(16, 36, 16, 16)
             });
             HighlightKeyboard(null, null);
-            StatusText.Text = $"難字表速查：0 / {_state.Favorites.Count} 字";
+            StatusText.Text = T($"難字表速查：0 / {_state.Favorites.Count} 字", $"难字表速查：0 / {_state.Favorites.Count} 字");
             return;
         }
 
@@ -642,8 +722,8 @@ public partial class MainWindow : Window
 
         RefreshKeyboardForSelection();
         StatusText.Text = string.IsNullOrWhiteSpace(filter)
-            ? $"難字表速查：共 {filtered.Count} 字（點選任一列顯示按鍵順序）"
-            : $"難字表速查：符合 {filtered.Count} / {_state.Favorites.Count} 字";
+            ? T($"難字表速查：共 {filtered.Count} 字（點選任一列顯示按鍵順序）", $"难字表速查：共 {filtered.Count} 字（点击任意行显示按键顺序）")
+            : T($"難字表速查：符合 {filtered.Count} / {_state.Favorites.Count} 字", $"难字表速查：符合 {filtered.Count} / {_state.Favorites.Count} 字");
     }
 
     private void RenderEmptyHardCharGuide()
@@ -663,7 +743,7 @@ public partial class MainWindow : Window
         var stack = new StackPanel();
         stack.Children.Add(new TextBlock
         {
-            Text = "尚無已加入的難字",
+            Text = T("尚無已加入的難字", "暂无已加入的难字"),
             FontSize = 16,
             FontWeight = FontWeights.SemiBold,
             Foreground = CreateBrush("#F1F5F9"),
@@ -672,7 +752,9 @@ public partial class MainWindow : Window
 
         stack.Children.Add(new TextBlock
         {
-            Text = "• 查字後按下卡片上的「＋ 加入難字表」即可收錄。\n• 難字表支援輸入字元、行列鍵位（如 4↓ / 7-）或按鍵（如 vof）即時速查。",
+            Text = T(
+                "• 查字後按下卡片上的「＋ 難字表」即可收錄。\n• 難字表支援輸入字元、行列鍵位（如 4↓ / 7-）或按鍵（如 vof）即時速查。",
+                "• 查字后点击卡片上的「＋ 难字表」即可收录。\n• 难字表支持输入字符、行列键位（如 4↓ / 7-）或按键（如 vof）即时速查。"),
             FontSize = 14,
             Foreground = CreateBrush("#94A3B8"),
             TextWrapping = TextWrapping.Wrap,
@@ -682,7 +764,9 @@ public partial class MainWindow : Window
         var sampleBtn = new Button
         {
             Style = (Style)FindResource("PrimaryButtonStyle"),
-            Content = "一鍵匯入 10 個常見行列難字（鬱龜囊饕餮凹凸鼎肅承）",
+            Content = T(
+                "一鍵匯入 10 個常見行列難字（鬱龜囊饕餮凹凸鼎肅承）",
+                "一键导入 10 个常见行列难字（郁龟囊饕餮凹凸鼎肃承）"),
             HorizontalAlignment = HorizontalAlignment.Left
         };
         sampleBtn.Click += (_, _) =>
@@ -690,7 +774,7 @@ public partial class MainWindow : Window
             int added = UserDataStore.AddFavorites(_state, DefaultHardCharSamples);
             UpdateTabLabels();
             SaveState();
-            StatusText.Text = $"已匯入 {added} 個常見行列難字至難字表";
+            StatusText.Text = T($"已匯入 {added} 個常見行列難字至難字表", $"已导入 {added} 个常见行列难字至难字表");
             RenderHardCharSheet();
         };
 
@@ -701,7 +785,7 @@ public partial class MainWindow : Window
 
     private void RenderCharacterList(IReadOnlyList<string> chars, string emptyMessage)
     {
-        var results = chars.Select(_lookupService.LookupChar).ToList();
+        var results = chars.Select(ch => _lookupService.LookupChar(ch, simplifiedMode: IsSimplified)).ToList();
         _currentDisplayedResults = results;
         RenderResultCards(results, emptyMessage);
     }
@@ -723,20 +807,28 @@ public partial class MainWindow : Window
         var stack = new StackPanel();
         stack.Children.Add(new TextBlock
         {
-            Text = "快速查字根",
+            Text = T("快速查字根", "快速查字根"),
             FontSize = 16,
             FontWeight = FontWeights.SemiBold,
             Foreground = CreateBrush("#E2E8F0"),
             Margin = new Thickness(0, 0, 0, 8)
         });
 
-        string[] tips =
-        [
-            "• 直接按 Ctrl+V 貼上文字，或點右上「貼上查詢」立即拆碼。",
-            "• 點選卡片上的「＋ 加入難字表」，建立專屬難字表隨時速查。",
-            "• 開啟上方「監聽」後，在任何視窗 Ctrl+C 複製中文就會自動查詢。",
-            "• 全域熱鍵 Ctrl+Alt+A 可隨時從任何程式喚出或隱藏本小窗。"
-        ];
+        string[] tips = IsSimplified
+            ?
+            [
+                "• 直接按 Ctrl+V 粘贴文字，或点右上「粘贴查询」立即拆码。",
+                "• 当前为简体模式：同时显示简体字形拆码与「繁码打简」对照码。",
+                "• 点击卡片上的「＋ 难字表」，建立专属难字表随时速查。",
+                "• 全局热键 Ctrl+Alt+A 可随时从任意程序唤出或隐藏本小窗。"
+            ]
+            :
+            [
+                "• 直接按 Ctrl+V 貼上文字，或點右上「貼上查詢」立即拆碼。",
+                "• 點選上方「繁／简」可即時切換繁體／簡體介面與簡體字形對照。",
+                "• 點選卡片上的「＋ 難字表」，建立專屬難字表隨時速查。",
+                "• 全域熱鍵 Ctrl+Alt+A 可隨時從任何程式喚出或隱藏本小窗。"
+            ];
 
         foreach (string tip in tips)
         {
@@ -753,14 +845,18 @@ public partial class MainWindow : Window
         var demoRow = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
         demoRow.Children.Add(new TextBlock
         {
-            Text = "試查難字：",
+            Text = T("試查難字：", "试查难字："),
             FontSize = 14,
             Foreground = CreateBrush("#64748B"),
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 6, 4)
         });
 
-        foreach (string sample in new[] { "鬱", "龜", "囊", "饕餮", "凹凸", "行列輸入法" })
+        string[] samples = IsSimplified
+            ? ["郁", "龟", "国", "饕餮", "凹凸", "行列输入法"]
+            : ["鬱", "龜", "囊", "饕餮", "凹凸", "行列輸入法"];
+
+        foreach (string sample in samples)
         {
             var btn = new Button
             {
@@ -788,6 +884,7 @@ public partial class MainWindow : Window
         {
             _selectedCharacter = firstWithCode?.Character;
             _selectedCode = firstWithCode?.PrimaryCode;
+            _selectedCodeContextLabel = null;
         }
     }
 
@@ -795,7 +892,7 @@ public partial class MainWindow : Window
     {
         if (_selectedCharacter is not null && _selectedCode is not null)
         {
-            HighlightKeyboard(_selectedCharacter, _selectedCode);
+            HighlightKeyboard(_selectedCharacter, _selectedCode, _selectedCodeContextLabel);
         }
         else
         {
@@ -832,6 +929,40 @@ public partial class MainWindow : Window
         RefreshKeyboardForSelection();
     }
 
+    private bool IsInHardList(CharLookupResult result)
+    {
+        if (_state.Favorites.Contains(result.Character))
+        {
+            return true;
+        }
+        if (result.SourceCharacter is not null && _state.Favorites.Contains(result.SourceCharacter))
+        {
+            return true;
+        }
+        return result.Counterparts.Any(cp => _state.Favorites.Contains(cp.CounterpartChar));
+    }
+
+    private bool ToggleHardList(CharLookupResult result)
+    {
+        bool removedAny = _state.Favorites.Remove(result.Character);
+        if (result.SourceCharacter is not null)
+        {
+            removedAny |= _state.Favorites.Remove(result.SourceCharacter);
+        }
+        foreach (var cp in result.Counterparts)
+        {
+            removedAny |= _state.Favorites.Remove(cp.CounterpartChar);
+        }
+
+        if (removedAny)
+        {
+            return false;
+        }
+
+        _state.Favorites.Insert(0, result.SourceCharacter ?? result.Character);
+        return true;
+    }
+
     private Border BuildQuickSheetRow(CharLookupResult result)
     {
         bool isSelected = result.Character == _selectedCharacter;
@@ -860,7 +991,6 @@ public partial class MainWindow : Window
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        // Big character badge
         var charBox = new Border
         {
             Width = 38,
@@ -883,56 +1013,88 @@ public partial class MainWindow : Window
         Grid.SetColumn(charBox, 0);
         grid.Children.Add(charBox);
 
-        // Compact codes (Primary standard + quick special/shortcode hint)
         var codeWrap = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
         if (result.PrimaryCode is not null)
         {
             foreach (var step in result.PrimaryCode.Steps)
             {
-                codeWrap.Children.Add(BuildKeyCapPill(step, isSelected, notationSize: 14.5, keyCapSize: 13.5));
+                codeWrap.Children.Add(BuildKeyCapPill(step, isSelected && _selectedCode == result.PrimaryCode, notationSize: 14.5, keyCapSize: 13.5));
             }
         }
 
-        // Show compact special / shortcode badge if present
-        CodeEntry? fastCode = result.SpecialCodes.FirstOrDefault()
-            ?? result.ShortCodes1.FirstOrDefault()
-            ?? result.ShortCodes2.FirstOrDefault();
-        if (fastCode is not null && fastCode != result.PrimaryCode)
+        // In Simplified mode, show Traditional counterpart code badge (繁码打简) right inline!
+        var tradCounterpart = result.Counterparts.FirstOrDefault(c => c.IsTraditionalCounterpart);
+        if (tradCounterpart is not null)
         {
-            string fastBg = fastCode.Kind == CodeKind.Special ? "#78350F" : "#1E3A8A";
-            string fastFg = fastCode.Kind == CodeKind.Special ? "#FDE68A" : "#BFDBFE";
-            string fastText = fastCode.Kind == CodeKind.Special
-                ? $"特別 {fastCode.ArrayNotation}({fastCode.KeyCaps})"
-                : $"{(fastCode.Kind == CodeKind.ShortCode1 ? "一簡" : "二簡")} {fastCode.ArrayNotation}({fastCode.KeyCaps})#{fastCode.CandidateOrder}";
-
-            var fastBadge = new Border
+            var tradBadge = new Border
             {
-                Background = CreateBrush(fastBg),
+                Background = CreateBrush("#4A1D6E"),
                 CornerRadius = new CornerRadius(5),
                 Padding = new Thickness(6, 2, 6, 2),
                 Margin = new Thickness(4, 2, 0, 2),
                 VerticalAlignment = VerticalAlignment.Center,
                 Cursor = Cursors.Hand,
-                ToolTip = "點選在鍵盤顯示此特別碼 / 簡碼"
+                ToolTip = T(
+                    $"點擊於鍵盤顯示繁體「{tradCounterpart.CounterpartChar}」的拆碼",
+                    $"点击在键盘显示繁体「{tradCounterpart.CounterpartChar}」的繁码打简按键")
             };
-            fastBadge.Child = new TextBlock
+            tradBadge.Child = new TextBlock
             {
-                Text = fastText,
+                Text = $"{T("繁碼", "繁码")}{tradCounterpart.CounterpartChar} {tradCounterpart.PrimaryCode.ArrayNotation}({tradCounterpart.PrimaryCode.KeyCaps})",
                 FontSize = 12.5,
-                Foreground = CreateBrush(fastFg)
+                Foreground = CreateBrush("#F5D0FE")
             };
-            fastBadge.MouseLeftButtonUp += (_, e) =>
+            tradBadge.MouseLeftButtonUp += (_, e) =>
             {
                 e.Handled = true;
-                SelectCharacterCode(result.Character, fastCode);
+                SelectCharacterCode(
+                    result.Character,
+                    tradCounterpart.PrimaryCode,
+                    $"{T("繁碼", "繁码")}「{tradCounterpart.CounterpartChar}」");
             };
-            codeWrap.Children.Add(fastBadge);
+            codeWrap.Children.Add(tradBadge);
+        }
+        else
+        {
+            CodeEntry? fastCode = result.SpecialCodes.FirstOrDefault()
+                ?? result.ShortCodes1.FirstOrDefault()
+                ?? result.ShortCodes2.FirstOrDefault();
+            if (fastCode is not null && fastCode != result.PrimaryCode)
+            {
+                string fastBg = fastCode.Kind == CodeKind.Special ? "#78350F" : "#1E3A8A";
+                string fastFg = fastCode.Kind == CodeKind.Special ? "#FDE68A" : "#BFDBFE";
+                string fastText = fastCode.Kind == CodeKind.Special
+                    ? $"{T("特別", "特别")} {fastCode.ArrayNotation}({fastCode.KeyCaps})"
+                    : $"{(fastCode.Kind == CodeKind.ShortCode1 ? T("一簡", "一简") : T("二簡", "二简"))} {fastCode.ArrayNotation}({fastCode.KeyCaps})#{fastCode.CandidateOrder}";
+
+                var fastBadge = new Border
+                {
+                    Background = CreateBrush(fastBg),
+                    CornerRadius = new CornerRadius(5),
+                    Padding = new Thickness(6, 2, 6, 2),
+                    Margin = new Thickness(4, 2, 0, 2),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Cursor = Cursors.Hand,
+                    ToolTip = T("點選在鍵盤顯示此特別碼 / 簡碼", "点击在键盘显示此特别码 / 简码")
+                };
+                fastBadge.Child = new TextBlock
+                {
+                    Text = fastText,
+                    FontSize = 12.5,
+                    Foreground = CreateBrush(fastFg)
+                };
+                fastBadge.MouseLeftButtonUp += (_, e) =>
+                {
+                    e.Handled = true;
+                    SelectCharacterCode(result.Character, fastCode);
+                };
+                codeWrap.Children.Add(fastBadge);
+            }
         }
 
         Grid.SetColumn(codeWrap, 1);
         grid.Children.Add(codeWrap);
 
-        // Quick actions: Copy + Remove
         var actions = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -943,15 +1105,15 @@ public partial class MainWindow : Window
         var copyBtn = new Button
         {
             Style = (Style)FindResource("FlatButtonStyle"),
-            Content = "複製",
+            Content = T("複製", "复制"),
             FontSize = 12.5,
             Padding = new Thickness(6, 3, 6, 3),
-            ToolTip = "複製此字字根"
+            ToolTip = T("複製此字字根", "复制此字字根")
         };
         copyBtn.Click += (_, e) =>
         {
             e.Handled = true;
-            CopyToClipboard(result.FormatCopyText(), $"已複製「{result.Character}」字根");
+            CopyToClipboard(result.FormatCopyText(IsSimplified), T($"已複製「{result.Character}」字根", $"已复制「{result.Character}」字根"));
         };
 
         var removeBtn = new Button
@@ -961,15 +1123,15 @@ public partial class MainWindow : Window
             FontSize = 12.5,
             Foreground = CreateBrush("#94A3B8"),
             Padding = new Thickness(6, 3, 6, 3),
-            ToolTip = "從難字表移除"
+            ToolTip = T("從難字表移除", "从难字表移除")
         };
         removeBtn.Click += (_, e) =>
         {
             e.Handled = true;
-            _state.Favorites.Remove(result.Character);
+            ToggleHardList(result);
             UpdateTabLabels();
             SaveState();
-            StatusText.Text = $"已將「{result.Character}」從難字表移除";
+            StatusText.Text = T($"已將「{result.Character}」從難字表移除", $"已将「{result.Character}」从难字表移除");
             RenderHardCharSheet();
         };
 
@@ -985,7 +1147,7 @@ public partial class MainWindow : Window
     private Border BuildResultCard(CharLookupResult result)
     {
         bool isSelectedCard = result.Character == _selectedCharacter;
-        bool isInHardList = _state.Favorites.Contains(result.Character);
+        bool isInHardList = IsInHardList(result);
 
         var card = new Border
         {
@@ -1010,7 +1172,6 @@ public partial class MainWindow : Window
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(82) });
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        // Left: Character Hero + Unicode + Add-to-Hard-List + Copy
         var leftStack = new StackPanel
         {
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -1038,9 +1199,12 @@ public partial class MainWindow : Window
         };
 
         leftStack.Children.Add(charBox);
+        string subLabel = result.SourceCharacter is not null
+            ? $"{result.UnicodeHex} ({result.SourceCharacter})"
+            : result.UnicodeHex;
         leftStack.Children.Add(new TextBlock
         {
-            Text = result.UnicodeHex,
+            Text = subLabel,
             FontSize = 11.5,
             Foreground = CreateBrush("#64748B"),
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -1050,7 +1214,7 @@ public partial class MainWindow : Window
         var hardBtn = new Button
         {
             Style = (Style)FindResource("FlatButtonStyle"),
-            Content = isInHardList ? "✓ 已加難字" : "＋ 難字表",
+            Content = isInHardList ? T("✓ 已加難字", "✓ 已加难字") : T("＋ 難字表", "＋ 难字表"),
             Background = CreateBrush(isInHardList ? "#422006" : "#1B2A42"),
             BorderBrush = CreateBrush(isInHardList ? "#F59E0B" : "#334155"),
             Foreground = CreateBrush(isInHardList ? "#FCD34D" : "#7DD3FC"),
@@ -1058,31 +1222,35 @@ public partial class MainWindow : Window
             FontSize = 12,
             FontWeight = FontWeights.SemiBold,
             Margin = new Thickness(0, 0, 0, 4),
-            ToolTip = isInHardList ? "點此移出難字表" : "將此字加入難字表以便日後速查"
+            ToolTip = isInHardList
+                ? T("點此移出難字表", "点击移出难字表")
+                : T("將此字加入難字表以便日後速查", "将此字加入难字表以便日后速查")
         };
         hardBtn.Click += (_, e) =>
         {
             e.Handled = true;
-            bool added = UserDataStore.ToggleFavorite(_state, result.Character);
+            bool added = ToggleHardList(result);
             UpdateTabLabels();
             SaveState();
-            StatusText.Text = added ? $"已將「{result.Character}」加入難字表" : $"已將「{result.Character}」移出難字表";
+            StatusText.Text = added
+                ? T($"已將「{result.Character}」加入難字表", $"已将「{result.Character}」加入难字表")
+                : T($"已將「{result.Character}」移出難字表", $"已将「{result.Character}」移出难字表");
             RenderCurrentView();
         };
 
         var copyBtn = new Button
         {
             Style = (Style)FindResource("FlatButtonStyle"),
-            Content = "複製字根",
+            Content = T("複製字根", "复制字根"),
             Foreground = CreateBrush("#94A3B8"),
             Padding = new Thickness(6, 2, 6, 2),
             FontSize = 12,
-            ToolTip = "複製此字的行列字根"
+            ToolTip = T("複製此字的行列字根", "复制此字的行列字根")
         };
         copyBtn.Click += (_, e) =>
         {
             e.Handled = true;
-            CopyToClipboard(result.FormatCopyText(), $"已複製「{result.Character}」字根");
+            CopyToClipboard(result.FormatCopyText(IsSimplified), T($"已複製「{result.Character}」字根", $"已复制「{result.Character}」字根"));
         };
 
         leftStack.Children.Add(hardBtn);
@@ -1091,21 +1259,20 @@ public partial class MainWindow : Window
         Grid.SetColumn(leftStack, 0);
         root.Children.Add(leftStack);
 
-        // Right: Codes breakdown
         var rightStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
 
         if (!result.Found)
         {
             rightStack.Children.Add(new TextBlock
             {
-                Text = "查無行列30字根",
+                Text = T("查無行列30字根", "查无行列30字根"),
                 FontSize = 15,
                 Foreground = CreateBrush("#F87171"),
                 FontWeight = FontWeights.SemiBold
             });
             rightStack.Children.Add(new TextBlock
             {
-                Text = "此字元未收錄於行列30鍵碼表中。",
+                Text = T("此字元未收錄於行列30鍵碼表中。", "此字符未收录于行列30键码表中。"),
                 FontSize = 13.5,
                 Foreground = CreateBrush("#64748B"),
                 Margin = new Thickness(0, 4, 0, 0)
@@ -1113,11 +1280,16 @@ public partial class MainWindow : Window
         }
         else
         {
-            AddCodeGroup(rightStack, result.Character, "標準", "#0F766E", "#5EEAD4", result.StandardCodes);
-            AddCodeGroup(rightStack, result.Character, "特別", "#92400E", "#FCD34D", result.SpecialCodes);
-            AddCodeGroup(rightStack, result.Character, "一簡", "#4338CA", "#C7D2FE", result.ShortCodes1);
-            AddCodeGroup(rightStack, result.Character, "二簡", "#1D4ED8", "#BAE6FD", result.ShortCodes2);
-            AddCodeGroup(rightStack, result.Character, "符號", "#334155", "#CBD5E1", result.SymbolCodes);
+            AddCodeGroup(rightStack, result.Character, T("標準", "标准"), "#0F766E", "#5EEAD4", result.StandardCodes);
+            AddCodeGroup(rightStack, result.Character, T("特別", "特别"), "#92400E", "#FCD34D", result.SpecialCodes);
+            AddCodeGroup(rightStack, result.Character, T("一簡", "一简"), "#4338CA", "#C7D2FE", result.ShortCodes1);
+            AddCodeGroup(rightStack, result.Character, T("二簡", "二简"), "#1D4ED8", "#BAE6FD", result.ShortCodes2);
+            AddCodeGroup(rightStack, result.Character, T("符號", "符号"), "#334155", "#CBD5E1", result.SymbolCodes);
+
+            foreach (var cp in result.Counterparts)
+            {
+                rightStack.Children.Add(BuildCounterpartRow(result.Character, cp));
+            }
         }
 
         Grid.SetColumn(rightStack, 1);
@@ -1125,6 +1297,59 @@ public partial class MainWindow : Window
 
         card.Child = root;
         return card;
+    }
+
+    private Border BuildCounterpartRow(string displayedCharacter, VariantCodeReference counterpart)
+    {
+        string contextLabel = $"{T("繁碼", "繁码")}「{counterpart.CounterpartChar}」";
+        bool isHighlighted = displayedCharacter == _selectedCharacter
+            && _selectedCode == counterpart.PrimaryCode
+            && _selectedCodeContextLabel == contextLabel;
+
+        var rowBorder = new Border
+        {
+            Background = CreateBrush(isHighlighted ? "#3B1D54" : "Transparent"),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(5, 4, 5, 4),
+            Margin = new Thickness(0, 2, 0, 2),
+            Cursor = Cursors.Hand,
+            ToolTip = T(
+                $"繁碼打簡參考（原繁體「{counterpart.CounterpartChar}」拆碼），點選可於鍵盤標示",
+                $"繁码打简参考（原繁体「{counterpart.CounterpartChar}」拆码），点击可在键盘标示")
+        };
+
+        rowBorder.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            SelectCharacterCode(displayedCharacter, counterpart.PrimaryCode, contextLabel);
+        };
+
+        var rowPanel = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
+
+        var tag = new Border
+        {
+            Background = CreateBrush("#581C87"),
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(6, 2, 6, 2),
+            Margin = new Thickness(0, 1, 7, 1),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        tag.Child = new TextBlock
+        {
+            Text = $"{T("繁碼", "繁码")} {counterpart.CounterpartChar}",
+            FontSize = 12.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = CreateBrush("#F5D0FE")
+        };
+        rowPanel.Children.Add(tag);
+
+        foreach (var step in counterpart.PrimaryCode.Steps)
+        {
+            rowPanel.Children.Add(BuildKeyCapPill(step, isHighlighted, notationSize: 15, keyCapSize: 14));
+        }
+
+        rowBorder.Child = rowPanel;
+        return rowBorder;
     }
 
     private void AddCodeGroup(
@@ -1156,7 +1381,9 @@ public partial class MainWindow : Window
             var toggleAltBtn = new Button
             {
                 Style = (Style)FindResource("FlatButtonStyle"),
-                Content = isExpanded ? "收合容錯拆碼 ▲" : $"展開另 {hiddenCount} 組容錯拆碼 ▼",
+                Content = isExpanded
+                    ? T("收合容錯拆碼 ▲", "收起容错拆码 ▲")
+                    : T($"展開另 {hiddenCount} 組容錯拆碼 ▼", $"展开另 {hiddenCount} 组容错拆码 ▼"),
                 FontSize = 12.5,
                 Foreground = CreateBrush("#7DD3FC"),
                 Padding = new Thickness(7, 3, 7, 3),
@@ -1184,7 +1411,9 @@ public partial class MainWindow : Window
         string badgeBgHex,
         string badgeFgHex)
     {
-        bool isHighlightedCode = character == _selectedCharacter && _selectedCode == entry;
+        bool isHighlightedCode = character == _selectedCharacter
+            && _selectedCode == entry
+            && _selectedCodeContextLabel is null;
 
         var rowBorder = new Border
         {
@@ -1193,7 +1422,7 @@ public partial class MainWindow : Window
             Padding = new Thickness(5, 4, 5, 4),
             Margin = new Thickness(0, 0, 0, 4),
             Cursor = Cursors.Hand,
-            ToolTip = "點選可在下方鍵盤標示此組編碼的按鍵位置"
+            ToolTip = T("點選可在下方鍵盤標示此組編碼的按鍵位置", "点击可在下方键盘标示此组编码的按键位置")
         };
 
         rowBorder.MouseLeftButtonUp += (_, e) =>
@@ -1204,7 +1433,7 @@ public partial class MainWindow : Window
 
         var rowPanel = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
 
-        string label = (indexInGroup > 0 && entry.Kind == CodeKind.Standard) ? "容錯" : badgeText;
+        string label = (indexInGroup > 0 && entry.Kind == CodeKind.Standard) ? T("容錯", "容错") : badgeText;
         var tag = new Border
         {
             Background = CreateBrush(indexInGroup > 0 && entry.Kind == CodeKind.Standard ? "#1E293B" : badgeBgHex),
@@ -1233,7 +1462,7 @@ public partial class MainWindow : Window
         {
             rowPanel.Children.Add(new TextBlock
             {
-                Text = entry.CandidateHint,
+                Text = entry.GetCandidateHint(IsSimplified),
                 FontSize = 13,
                 Foreground = CreateBrush(entry.Kind == CodeKind.Special ? "#FBBF24" : "#94A3B8"),
                 VerticalAlignment = VerticalAlignment.Center,
@@ -1287,17 +1516,18 @@ public partial class MainWindow : Window
         return pill;
     }
 
-    private void SelectCharacterCode(string character, CodeEntry code)
+    private void SelectCharacterCode(string character, CodeEntry code, string? contextLabel = null)
     {
         _selectedCharacter = character;
         _selectedCode = code;
+        _selectedCodeContextLabel = contextLabel;
         RenderCurrentView();
-        HighlightKeyboard(character, code);
+        HighlightKeyboard(character, code, contextLabel);
     }
 
     private void UpdateTabLabels()
     {
-        FavoritesTab.Content = $"難字表 ({_state.Favorites.Count})";
+        FavoritesTab.Content = $"{T("難字表", "难字表")} ({_state.Favorites.Count})";
         HistoryTab.Content = $"最近 ({_state.RecentHistory.Count})";
     }
 
@@ -1311,7 +1541,7 @@ public partial class MainWindow : Window
         }
         catch
         {
-            StatusText.Text = "剪貼簿目前被其他程式鎖定，請稍後再試";
+            StatusText.Text = T("剪貼簿目前被其他程式鎖定，請稍後再試", "剪贴板当前被其他程序锁定，请稍后再试");
         }
     }
 
@@ -1340,7 +1570,7 @@ public partial class MainWindow : Window
         string? text = TryGetClipboardText();
         if (string.IsNullOrWhiteSpace(text))
         {
-            StatusText.Text = "剪貼簿中沒有文字";
+            StatusText.Text = T("剪貼簿中沒有文字", "剪贴板中没有文字");
             return;
         }
 
@@ -1402,6 +1632,20 @@ public partial class MainWindow : Window
 
     // --- UI Event Handlers ---
 
+    private void SimplifiedToggle_Click(object sender, RoutedEventArgs e)
+    {
+        _state.UseSimplifiedChinese = SimplifiedToggle.IsChecked == true;
+        _selectedCharacter = null;
+        _selectedCode = null;
+        _selectedCodeContextLabel = null;
+        ApplyLocalization();
+        SaveState();
+        RenderCurrentView();
+        StatusText.Text = IsSimplified
+            ? "已切换为简体模式（同时显示简体字形拆码与繁码打简参考）"
+            : "已切換為繁體模式";
+    }
+
     private void QueryTextBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (_suppressQueryEvent)
@@ -1438,7 +1682,9 @@ public partial class MainWindow : Window
     private void QuickModeToggle_Click(object sender, RoutedEventArgs e)
     {
         _state.HardCharQuickMode = QuickModeToggle.IsChecked == true;
-        QuickModeToggle.Content = _state.HardCharQuickMode ? "速查表" : "詳細卡";
+        QuickModeToggle.Content = _state.HardCharQuickMode
+            ? T("速查表", "速查表")
+            : T("詳細卡", "详细卡");
         SaveState();
         RenderHardCharSheet();
     }
@@ -1486,9 +1732,11 @@ public partial class MainWindow : Window
         bool pinned = PinToggle.IsChecked == true;
         Topmost = pinned;
         _state.Topmost = pinned;
-        _trayManager?.UpdateStates(_state.Topmost, _state.ClipboardWatchEnabled);
+        _trayManager?.UpdateStates(_state.Topmost, _state.ClipboardWatchEnabled, _state.UseSimplifiedChinese);
         SaveState();
-        StatusText.Text = pinned ? "已釘選於所有視窗最上層" : "已取消視窗置頂";
+        StatusText.Text = pinned
+            ? T("已釘選於所有視窗最上層", "已固定在所有窗口最上层")
+            : T("已取消視窗置頂", "已取消窗口置顶");
     }
 
     private void WatchToggle_Click(object sender, RoutedEventArgs e)
@@ -1499,15 +1747,15 @@ public partial class MainWindow : Window
         {
             _lastClipboardText = TryGetClipboardText() ?? string.Empty;
             AttachClipboardListener();
-            StatusText.Text = "已開啟剪貼簿監聽：複製中文即可自動查詢";
+            StatusText.Text = T("已開啟剪貼簿監聽：複製中文即可自動查詢", "已开启剪贴板监听：复制中文即可自动查询");
         }
         else
         {
             DetachClipboardListener();
-            StatusText.Text = "已關閉剪貼簿自動監聽";
+            StatusText.Text = T("已關閉剪貼簿自動監聽", "已关闭剪贴板自动监听");
         }
 
-        _trayManager?.UpdateStates(_state.Topmost, _state.ClipboardWatchEnabled);
+        _trayManager?.UpdateStates(_state.Topmost, _state.ClipboardWatchEnabled, _state.UseSimplifiedChinese);
         SaveState();
     }
 
@@ -1542,10 +1790,13 @@ public partial class MainWindow : Window
 
     private void AddAllHardButton_Click(object sender, RoutedEventArgs e)
     {
-        var foundChars = _currentDisplayedResults.Where(r => r.Found).Select(r => r.Character).ToList();
+        var foundChars = _currentDisplayedResults
+            .Where(r => r.Found)
+            .Select(r => r.SourceCharacter ?? r.Character)
+            .ToList();
         if (foundChars.Count == 0)
         {
-            StatusText.Text = "目前沒有可加入難字表的字";
+            StatusText.Text = T("目前沒有可加入難字表的字", "当前没有可加入难字表的字");
             return;
         }
 
@@ -1553,8 +1804,8 @@ public partial class MainWindow : Window
         UpdateTabLabels();
         SaveState();
         StatusText.Text = added > 0
-            ? $"已新增 {added} 字至難字表（共 {_state.Favorites.Count} 字）"
-            : "目前顯示的字皆已在難字表中";
+            ? T($"已新增 {added} 字至難字表（共 {_state.Favorites.Count} 字）", $"已新增 {added} 字至难字表（共 {_state.Favorites.Count} 字）")
+            : T("目前顯示的字皆已在難字表中", "当前显示的字均已在难字表中");
         RenderCurrentView();
     }
 
@@ -1562,13 +1813,13 @@ public partial class MainWindow : Window
     {
         if (_currentDisplayedResults.Count == 0)
         {
-            StatusText.Text = "目前沒有可複製的資料";
+            StatusText.Text = T("目前沒有可複製的資料", "当前没有可复制的数据");
             return;
         }
 
-        string all = string.Join(Environment.NewLine, _currentDisplayedResults.Select(r => r.FormatCopyText()));
-        string label = FavoritesTab.IsChecked == true ? "難字表" : "字根摘要";
-        CopyToClipboard(all, $"已複製 {_currentDisplayedResults.Count} 筆{label}");
+        string all = string.Join(Environment.NewLine, _currentDisplayedResults.Select(r => r.FormatCopyText(IsSimplified)));
+        string label = FavoritesTab.IsChecked == true ? T("難字表", "难字表") : T("字根摘要", "字根摘要");
+        CopyToClipboard(all, T($"已複製 {_currentDisplayedResults.Count} 筆{label}", $"已复制 {_currentDisplayedResults.Count} 条{label}"));
     }
 
     private void ViewTab_Checked(object sender, RoutedEventArgs e)

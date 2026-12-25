@@ -10,6 +10,7 @@ public sealed class ArrayLookupService
     private readonly Dictionary<string, List<CodeEntry>> _short2ByChar = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<CodeEntry>> _symbolByChar = new(StringComparer.Ordinal);
 
+    public ChineseVariantConverter VariantConverter { get; private set; } = ChineseVariantConverter.Empty;
     public int UniqueCharacterCount { get; private set; }
     public int TotalEntryCount { get; private set; }
 
@@ -27,16 +28,21 @@ public sealed class ArrayLookupService
         var mainEntries = CinParser.ParseFile(mainPath);
         var shortEntries = File.Exists(shortPath) ? CinParser.ParseFile(shortPath) : new List<CinRawEntry>();
         var specialEntries = File.Exists(specialPath) ? CinParser.ParseFile(specialPath) : new List<CinRawEntry>();
+        var converter = ChineseVariantConverter.LoadFromDirectory(dataDirectory);
 
-        return Build(mainEntries, shortEntries, specialEntries);
+        return Build(mainEntries, shortEntries, specialEntries, converter);
     }
 
     public static ArrayLookupService Build(
         IReadOnlyList<CinRawEntry> mainEntries,
         IReadOnlyList<CinRawEntry> shortEntries,
-        IReadOnlyList<CinRawEntry> specialEntries)
+        IReadOnlyList<CinRawEntry> specialEntries,
+        ChineseVariantConverter? variantConverter = null)
     {
-        var service = new ArrayLookupService();
+        var service = new ArrayLookupService
+        {
+            VariantConverter = variantConverter ?? ChineseVariantConverter.Empty
+        };
         service.Populate(mainEntries, shortEntries, specialEntries);
         return service;
     }
@@ -49,7 +55,6 @@ public sealed class ArrayLookupService
         var uniqueChars = new HashSet<string>(StringComparer.Ordinal);
         var specialPairs = new HashSet<(string Code, string Char)>();
 
-        // 1. Special codes (2-key official special codes)
         foreach (var entry in specialEntries)
         {
             specialPairs.Add((entry.Code, entry.Character));
@@ -57,7 +62,6 @@ public sealed class ArrayLookupService
             uniqueChars.Add(entry.Character);
         }
 
-        // 2. Main table: count candidates per code first so we can report CandidateOrder / CandidateCount
         var mainCodeTotals = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var entry in mainEntries)
         {
@@ -72,21 +76,18 @@ public sealed class ArrayLookupService
             int total = mainCodeTotals[entry.Code];
             uniqueChars.Add(entry.Character);
 
-            // Already registered in special codes table -> don't duplicate under StandardCodes
             if (specialPairs.Contains((entry.Code, entry.Character)))
             {
                 continue;
             }
 
-            // Well-known 1-key special code: 't' -> '的'
             if (entry.Code == "t" && entry.Character == "的")
             {
                 AddUniqueCode(_specialByChar, entry.Character, CreateEntry(entry.Code, CodeKind.Special, 1, 1));
                 continue;
             }
 
-            bool isSymbolCode = IsSymbolTableCode(entry.Code);
-            if (isSymbolCode)
+            if (IsSymbolTableCode(entry.Code))
             {
                 AddUniqueCode(_symbolByChar, entry.Character, CreateEntry(entry.Code, CodeKind.Symbol, order, total));
             }
@@ -96,7 +97,6 @@ public sealed class ArrayLookupService
             }
         }
 
-        // 3. Shortcodes (1-key and 2-key with 1..10 candidate order)
         var shortCodeSeen = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var entry in shortEntries)
         {
@@ -118,19 +118,39 @@ public sealed class ArrayLookupService
         TotalEntryCount = mainEntries.Count + shortEntries.Count + specialEntries.Count;
     }
 
-    public CharLookupResult LookupChar(string singleCharacter)
+    public CharLookupResult LookupChar(string singleCharacter, bool simplifiedMode = false)
     {
-        var standard = GetList(_standardByChar, singleCharacter);
-        var special = GetList(_specialByChar, singleCharacter);
-        var short1 = GetList(_short1ByChar, singleCharacter);
-        var short2 = GetList(_short2ByChar, singleCharacter);
-        var symbol = GetList(_symbolByChar, singleCharacter);
+        string targetChar = simplifiedMode
+            ? VariantConverter.ToSimplifiedChar(singleCharacter)
+            : singleCharacter;
+
+        string? sourceChar = !string.Equals(targetChar, singleCharacter, StringComparison.Ordinal)
+            ? singleCharacter
+            : null;
+
+        var raw = LookupCharExact(targetChar);
+        var counterparts = BuildCounterpartReferences(targetChar, sourceChar, raw.PrimaryCode, simplifiedMode);
+
+        return raw with
+        {
+            CounterpartReferences = counterparts,
+            SourceCharacter = sourceChar
+        };
+    }
+
+    private CharLookupResult LookupCharExact(string ch)
+    {
+        var standard = GetList(_standardByChar, ch);
+        var special = GetList(_specialByChar, ch);
+        var short1 = GetList(_short1ByChar, ch);
+        var short2 = GetList(_short2ByChar, ch);
+        var symbol = GetList(_symbolByChar, ch);
 
         bool found = standard.Count > 0 || special.Count > 0 || short1.Count > 0 || short2.Count > 0 || symbol.Count > 0;
-        string unicodeHex = FormatUnicodeHex(singleCharacter);
+        string unicodeHex = FormatUnicodeHex(ch);
 
         return new CharLookupResult(
-            singleCharacter,
+            ch,
             unicodeHex,
             found,
             standard,
@@ -140,7 +160,69 @@ public sealed class ArrayLookupService
             symbol);
     }
 
-    public IReadOnlyList<CharLookupResult> LookupText(string? inputText, bool deduplicate = true, int maxChars = 120)
+    private IReadOnlyList<VariantCodeReference> BuildCounterpartReferences(
+        string displayedChar,
+        string? sourceChar,
+        CodeEntry? displayedPrimaryCode,
+        bool simplifiedMode)
+    {
+        var refs = new List<VariantCodeReference>();
+        var seen = new HashSet<string>(StringComparer.Ordinal) { displayedChar };
+
+        void TryAddCounterpart(string candidateChar, bool isTraditional)
+        {
+            if (refs.Count >= 2 || !seen.Add(candidateChar))
+            {
+                return;
+            }
+
+            var candidateResult = LookupCharExact(candidateChar);
+            var primary = candidateResult.PrimaryCode;
+            if (primary is null)
+            {
+                return;
+            }
+
+            // Skip redundant reference if both forms have identical primary code
+            if (displayedPrimaryCode is not null &&
+                string.Equals(primary.RawCode, displayedPrimaryCode.RawCode, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            refs.Add(new VariantCodeReference(candidateChar, isTraditional, primary));
+        }
+
+        if (simplifiedMode)
+        {
+            // In Simplified mode, always prioritize the Traditional counterpart (繁碼打簡 reference).
+            if (sourceChar is not null)
+            {
+                TryAddCounterpart(sourceChar, isTraditional: true);
+            }
+            foreach (string trad in VariantConverter.GetTraditionalCounterparts(displayedChar))
+            {
+                TryAddCounterpart(trad, isTraditional: true);
+            }
+        }
+        else
+        {
+            // In Traditional mode:
+            // If user pasted a Simplified char (e.g. 国 / 体 / 龟), show its Traditional counterpart(s) as 繁碼 reference.
+            foreach (string trad in VariantConverter.GetTraditionalCounterparts(displayedChar))
+            {
+                TryAddCounterpart(trad, isTraditional: true);
+            }
+        }
+
+        return refs;
+    }
+
+    public IReadOnlyList<CharLookupResult> LookupText(
+        string? inputText,
+        bool deduplicate = true,
+        int maxChars = 120,
+        bool simplifiedMode = false)
     {
         if (string.IsNullOrWhiteSpace(inputText))
         {
@@ -150,8 +232,6 @@ public sealed class ArrayLookupService
         var results = new List<CharLookupResult>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
-        // Determine if the text contains any non-ASCII lookupable character.
-        // If someone pastes a sentence like "Hello 鬱悶 2026", we skip plain ASCII letters/digits/punctuation.
         bool hasNonAscii = false;
         foreach (var rune in inputText.EnumerateRunes())
         {
@@ -174,19 +254,19 @@ public sealed class ArrayLookupService
                 continue;
             }
 
-            // Even if purely ASCII, skip plain letters/digits (not Array30 Chinese targets), allow symbols if present in table
-            if (rune.Value <= 0x7F && (Rune.IsLetterOrDigit(rune)))
+            if (rune.Value <= 0x7F && Rune.IsLetterOrDigit(rune))
             {
                 continue;
             }
 
             string ch = rune.ToString();
-            if (deduplicate && !seen.Add(ch))
+            string dedupKey = simplifiedMode ? VariantConverter.ToSimplifiedChar(ch) : ch;
+            if (deduplicate && !seen.Add(dedupKey))
             {
                 continue;
             }
 
-            results.Add(LookupChar(ch));
+            results.Add(LookupChar(ch, simplifiedMode));
             if (results.Count >= maxChars)
             {
                 break;
@@ -196,14 +276,17 @@ public sealed class ArrayLookupService
         return results;
     }
 
-    public IReadOnlyList<CharLookupResult> FilterHardChars(IReadOnlyList<string> hardChars, string? filterQuery)
+    public IReadOnlyList<CharLookupResult> FilterHardChars(
+        IReadOnlyList<string> hardChars,
+        string? filterQuery,
+        bool simplifiedMode = false)
     {
         if (hardChars.Count == 0)
         {
             return Array.Empty<CharLookupResult>();
         }
 
-        var allResults = hardChars.Select(LookupChar).ToList();
+        var allResults = hardChars.Select(ch => LookupChar(ch, simplifiedMode)).ToList();
         if (string.IsNullOrWhiteSpace(filterQuery))
         {
             return allResults;
@@ -211,7 +294,17 @@ public sealed class ArrayLookupService
 
         string trimmed = filterQuery.Trim();
         string normalizedQuery = NormalizeSearchToken(trimmed);
-        var queryRunes = new HashSet<string>(trimmed.EnumerateRunes().Select(r => r.ToString()), StringComparer.Ordinal);
+        var queryRunes = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var rune in trimmed.EnumerateRunes())
+        {
+            string s = rune.ToString();
+            queryRunes.Add(s);
+            queryRunes.Add(VariantConverter.ToSimplifiedChar(s));
+            foreach (string trad in VariantConverter.GetTraditionalCounterparts(s))
+            {
+                queryRunes.Add(trad);
+            }
+        }
 
         return allResults
             .Where(item => MatchesHardCharFilter(item, queryRunes, normalizedQuery))
@@ -228,6 +321,16 @@ public sealed class ArrayLookupService
             return true;
         }
 
+        if (item.SourceCharacter is not null && queryRunes.Contains(item.SourceCharacter))
+        {
+            return true;
+        }
+
+        if (item.Counterparts.Any(cp => queryRunes.Contains(cp.CounterpartChar)))
+        {
+            return true;
+        }
+
         if (normalizedQuery.Length == 0)
         {
             return false;
@@ -238,7 +341,10 @@ public sealed class ArrayLookupService
             return true;
         }
 
-        foreach (var code in item.AllCodes)
+        IEnumerable<CodeEntry> searchableCodes = item.AllCodes
+            .Concat(item.Counterparts.Select(cp => cp.PrimaryCode));
+
+        foreach (var code in searchableCodes)
         {
             if (code.RawCode.Contains(normalizedQuery, StringComparison.OrdinalIgnoreCase))
             {
@@ -271,7 +377,6 @@ public sealed class ArrayLookupService
                 continue;
             }
 
-            // Unify ASCII hyphen, Unicode hyphen (‐), and fullwidth minus for easy Array notation search (e.g. "7-" matches "7‐")
             if (c is '‐' or '−' or '－' or '–')
             {
                 sb.Append('-');

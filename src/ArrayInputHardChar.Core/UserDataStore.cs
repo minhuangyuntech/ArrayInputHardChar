@@ -14,6 +14,7 @@ public sealed class AppUserState
     public bool ShowKeyboard { get; set; } = true;
     public bool DeduplicateChars { get; set; } = true;
     public bool HardCharQuickMode { get; set; } = true;
+    public bool UseSimplifiedChinese { get; set; } = false;
     public List<string> Favorites { get; set; } = new();
     public List<string> RecentHistory { get; set; } = new();
 }

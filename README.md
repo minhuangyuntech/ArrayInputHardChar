@@ -14,6 +14,9 @@
   - 明確區分 **標準拆碼**（含可展開的容錯拆碼）、**特別碼**、**一級簡碼（含候選鍵號）**、**二級簡碼（含候選鍵號）** 與 **符號表**。
   - 收錄 **102,969 字**（Unicode 18.0 大字集，涵蓋繁體、簡體與 CJK Ext-A～Ext-J 罕用字）。
 - **互動式 30 鍵迷你鍵盤**：點選任一字或任一組拆碼，底部 30 鍵立即依序標示 `① ② ③ ④` 按鍵位置（同鍵連按如 `龜` 的 `7‐ 7‐` 會標示 `①②`），滑鼠停在按鍵上可看基本筆形與代表字根。
+- **繁體／簡體切換（繁／简）**：
+  - 標題列一鍵切換 **繁體模式** 與 **簡體模式**（自動記住偏好），介面標籤即時切換。
+  - 切換至簡體模式時，透過 OpenCC 對照表自動轉換並查詢簡體字形拆碼，同時附上 **「繁碼打簡」原繁體拆碼**（點擊即可在 30 鍵鍵盤高亮對應按鍵），方便使用 OpenVanilla／Rime 繁碼打簡的使用者對照。
 - **難字表與難字速查**：
   - 查字後可按卡片上的「**＋ 難字表**」或右上「**＋全加難字**」，將常忘記的難字加入專屬難字表（自動保存在 `%LOCALAPPDATA%\ArrayInputHardChar\state.json`）。
   - 切至「**難字表**」分頁後，提供**緊湊速查表**與**詳細卡片**兩種模式，並可在速查框輸入中文字、行列鍵位（如 `4↓`、`7-`）或英數按鍵（如 `vof`）即時篩選。
@@ -36,10 +39,12 @@
 ```text
 ├── ArrayInputHardChar.sln
 ├── start.bat
-├── data/                                # 行列30官方鍵碼表（gontera/array30 v2026-1.11）
+├── data/                                # 行列30官方鍵碼表與 OpenCC 繁簡對照表
 │   ├── array30-OpenVanilla-big.cin      # 主鍵碼表（大字集，支援至 Unicode 18.0 CJK Ext-J）
 │   ├── array-shortcode.cin              # 一級／二級簡碼表
-│   └── array-special.cin                # 特別碼表
+│   ├── array-special.cin                # 特別碼表
+│   ├── TSCharacters.txt                 # OpenCC 繁轉簡單字對照表（Apache-2.0）
+│   └── STCharacters.txt                 # OpenCC 簡轉繁單字對照表（Apache-2.0）
 ├── src/
 │   ├── ArrayInputHardChar.Core/         # 鍵盤對應、.cin 解析、查碼服務與設定儲存
 │   └── ArrayInputHardChar.App/          # Windows WPF 浮動小視窗程式

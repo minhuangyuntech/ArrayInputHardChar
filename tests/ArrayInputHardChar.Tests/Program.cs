@@ -180,6 +180,32 @@ RunTest("HardCharQuickSearch_MatchesByCharKeyCapAndArrayNotation", () =>
     Assert(bySpecial.Any(r => r.Character == "在"), "Should match 在 by special code dr");
 });
 
+RunTest("SimplifiedMode_ConvertsAndProvidesTraditionalCounterpartCode", () =>
+{
+    Assert(service.VariantConverter.TraditionalToSimplifiedCount > 4000, "OpenCC TSCharacters should be loaded");
+    Assert(service.VariantConverter.SimplifiedToTraditionalCount > 3000, "OpenCC STCharacters should be loaded");
+
+    // Traditional input '龜' in Simplified mode -> displays '龟' with simplified code AND Traditional '龜' counterpart code
+    var gui = service.LookupChar("龜", simplifiedMode: true);
+    Assert(gui.Character == "龟", $"Expected 龟, got {gui.Character}");
+    Assert(gui.SourceCharacter == "龜", $"Expected SourceCharacter 龜, got {gui.SourceCharacter}");
+    Assert(gui.Found && gui.PrimaryCode is not null, "龟 should have simplified Array30 code");
+    Assert(gui.Counterparts.Any(c => c.CounterpartChar == "龜" && c.PrimaryCode.RawCode == "jja."),
+        "Simplified 龟 should include Traditional 龜 (jja.) counterpart reference");
+
+    // Simplified input '国' in Traditional mode -> also shows Traditional '國' counterpart reference
+    var guoTradMode = service.LookupChar("国", simplifiedMode: false);
+    Assert(guoTradMode.Character == "国", "Traditional mode keeps entered char");
+    Assert(guoTradMode.Counterparts.Any(c => c.CounterpartChar == "國"), "Simplified input in Trad mode should show 國 counterpart");
+
+    // Hard-char quick search works across T/S forms (searching '龟' finds '龜' in hard list and vice versa)
+    var hardList = new[] { "鬱", "龜", "國" };
+    var foundBySimp = service.FilterHardChars(hardList, "龟", simplifiedMode: true);
+    Assert(foundBySimp.Count == 1 && foundBySimp[0].Character == "龟", "Searching 龟 should find 龜 in hard list");
+    var foundByTradCode = service.FilterHardChars(hardList, "jja", simplifiedMode: true);
+    Assert(foundByTradCode.Count == 1 && foundByTradCode[0].Character == "龟", "Searching Traditional code jja should find 龟 in Simplified mode");
+});
+
 Console.WriteLine();
 Console.WriteLine($"Summary: {passed} passed, {failed} failed.");
 return failed == 0 ? 0 : 1;

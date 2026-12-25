@@ -50,11 +50,16 @@
                         <Border Background="#0F766E" CornerRadius="5" Padding="7,2" Margin="0,0,8,0">
                             <TextBlock Text="行列30" FontSize="12.5" FontWeight="Bold" Foreground="#CCFBF1" />
                         </Border>
-                        <TextBlock Text="字根快查" FontSize="15" FontWeight="SemiBold" Foreground="#F1F5F9" VerticalAlignment="Center" />
+                        <TextBlock x:Name="TitleText" Text="字根快查" FontSize="15" FontWeight="SemiBold" Foreground="#F1F5F9" VerticalAlignment="Center" />
                     </StackPanel>
 
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center"
                                 shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                        <ToggleButton x:Name="SimplifiedToggle"
+                                      Style="{StaticResource IconToggleStyle}"
+                                      Content="繁"
+                                      ToolTip="切換 繁體 / 简体 介面與字根對照模式"
+                                      Click="SimplifiedToggle_Click" />
                         <ToggleButton x:Name="PinToggle"
                                       Style="{StaticResource IconToggleStyle}"
                                       Content="置頂"
@@ -137,7 +142,8 @@
                         </Grid>
                     </Border>
 
-                    <Button Grid.Column="1"
+                    <Button x:Name="PasteQueryButton"
+                            Grid.Column="1"
                             Style="{StaticResource PrimaryButtonStyle}"
                             Content="貼上查詢"
                             Margin="8,0,0,0"
