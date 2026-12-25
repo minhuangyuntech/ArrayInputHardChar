@@ -21,7 +21,7 @@
 
 ## 啟動方式
 
-1. **一鍵啟動**：直接雙擊根目錄的 `啟動行列字根查詢.bat`（或直接執行 `src\ArrayInputHardChar.App\bin\Release\net9.0-windows\ArrayInputHardChar.exe`）。
+1. **一鍵啟動**：直接雙擊根目錄的 `start.bat`（或直接執行 `src\ArrayInputHardChar.App\bin\Release\net9.0-windows\ArrayInputHardChar.exe`）。
 2. **從原始碼建置與測試**（需 .NET 9 SDK）：
    ```powershell
    dotnet build ArrayInputHardChar.sln -c Release
@@ -32,7 +32,7 @@
 
 ```text
 ├── ArrayInputHardChar.sln
-├── 啟動行列字根查詢.bat
+├── start.bat
 ├── data/                                # 行列30官方鍵碼表（gontera/array30 v2026-1.11）
 │   ├── array30-OpenVanilla-big.cin      # 主鍵碼表（大字集，支援至 Unicode 18.0 CJK Ext-J）
 │   ├── array-shortcode.cin              # 一級／二級簡碼表
