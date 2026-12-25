@@ -196,6 +196,94 @@ public sealed class ArrayLookupService
         return results;
     }
 
+    public IReadOnlyList<CharLookupResult> FilterHardChars(IReadOnlyList<string> hardChars, string? filterQuery)
+    {
+        if (hardChars.Count == 0)
+        {
+            return Array.Empty<CharLookupResult>();
+        }
+
+        var allResults = hardChars.Select(LookupChar).ToList();
+        if (string.IsNullOrWhiteSpace(filterQuery))
+        {
+            return allResults;
+        }
+
+        string trimmed = filterQuery.Trim();
+        string normalizedQuery = NormalizeSearchToken(trimmed);
+        var queryRunes = new HashSet<string>(trimmed.EnumerateRunes().Select(r => r.ToString()), StringComparer.Ordinal);
+
+        return allResults
+            .Where(item => MatchesHardCharFilter(item, queryRunes, normalizedQuery))
+            .ToList();
+    }
+
+    private static bool MatchesHardCharFilter(
+        CharLookupResult item,
+        HashSet<string> queryRunes,
+        string normalizedQuery)
+    {
+        if (queryRunes.Contains(item.Character))
+        {
+            return true;
+        }
+
+        if (normalizedQuery.Length == 0)
+        {
+            return false;
+        }
+
+        if (item.UnicodeHex.Contains(normalizedQuery, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        foreach (var code in item.AllCodes)
+        {
+            if (code.RawCode.Contains(normalizedQuery, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            string compactNotation = NormalizeSearchToken(code.ArrayNotation);
+            if (compactNotation.Contains(normalizedQuery, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            string compactCaps = NormalizeSearchToken(code.KeyCaps);
+            if (compactCaps.Contains(normalizedQuery, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string NormalizeSearchToken(string input)
+    {
+        var sb = new StringBuilder(input.Length);
+        foreach (char c in input)
+        {
+            if (char.IsWhiteSpace(c))
+            {
+                continue;
+            }
+
+            // Unify ASCII hyphen, Unicode hyphen (‐), and fullwidth minus for easy Array notation search (e.g. "7-" matches "7‐")
+            if (c is '‐' or '−' or '－' or '–')
+            {
+                sb.Append('-');
+            }
+            else
+            {
+                sb.Append(char.ToLowerInvariant(c));
+            }
+        }
+        return sb.ToString();
+    }
+
     private static bool IsSymbolTableCode(string code)
     {
         for (int i = 0; i < code.Length; i++)

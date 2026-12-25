@@ -6,13 +6,14 @@ public sealed class AppUserState
 {
     public double? WindowLeft { get; set; }
     public double? WindowTop { get; set; }
-    public double WindowWidth { get; set; } = 440;
-    public double WindowHeight { get; set; } = 600;
+    public double WindowWidth { get; set; } = 520;
+    public double WindowHeight { get; set; } = 700;
     public bool Topmost { get; set; } = true;
     public double WindowOpacity { get; set; } = 0.97;
     public bool ClipboardWatchEnabled { get; set; } = false;
     public bool ShowKeyboard { get; set; } = true;
     public bool DeduplicateChars { get; set; } = true;
+    public bool HardCharQuickMode { get; set; } = true;
     public List<string> Favorites { get; set; } = new();
     public List<string> RecentHistory { get; set; } = new();
 }
@@ -53,8 +54,8 @@ public sealed class UserDataStore
                 {
                     state.Favorites ??= new List<string>();
                     state.RecentHistory ??= new List<string>();
-                    state.WindowWidth = Math.Clamp(state.WindowWidth, 340, 1200);
-                    state.WindowHeight = Math.Clamp(state.WindowHeight, 360, 1400);
+                    state.WindowWidth = Math.Clamp(state.WindowWidth, 430, 1280);
+                    state.WindowHeight = Math.Clamp(state.WindowHeight, 460, 1400);
                     state.WindowOpacity = Math.Clamp(state.WindowOpacity, 0.65, 1.0);
                     return state;
                 }
@@ -115,5 +116,21 @@ public sealed class UserDataStore
 
         state.Favorites.Insert(0, character);
         return true;
+    }
+
+    public static int AddFavorites(AppUserState state, IEnumerable<string> characters)
+    {
+        int added = 0;
+        foreach (string ch in characters.Reverse())
+        {
+            if (string.IsNullOrWhiteSpace(ch) || state.Favorites.Contains(ch))
+            {
+                continue;
+            }
+
+            state.Favorites.Insert(0, ch);
+            added++;
+        }
+        return added;
     }
 }

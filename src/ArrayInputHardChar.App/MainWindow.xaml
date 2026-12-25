@@ -3,10 +3,10 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="行列30 字根快查"
-        Width="450"
-        Height="640"
-        MinWidth="370"
-        MinHeight="400"
+        Width="520"
+        Height="700"
+        MinWidth="430"
+        MinHeight="460"
         WindowStyle="None"
         AllowsTransparency="False"
         Background="#111622"
@@ -18,7 +18,7 @@
         PreviewKeyDown="Window_PreviewKeyDown">
 
     <shell:WindowChrome.WindowChrome>
-        <shell:WindowChrome CaptionHeight="38"
+        <shell:WindowChrome CaptionHeight="42"
                             CornerRadius="10"
                             GlassFrameThickness="0"
                             ResizeBorderThickness="6"
@@ -28,17 +28,18 @@
     <Border BorderBrush="#2A364F" BorderThickness="1" Background="#111622">
         <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="38" />
+                <RowDefinition Height="42" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
-                <RowDefinition Height="26" />
+                <RowDefinition Height="30" />
             </Grid.RowDefinitions>
 
             <!-- Row 0: Compact Title Bar -->
             <Border Grid.Row="0" Background="#151C2C" BorderBrush="#232E45" BorderThickness="0,0,0,1">
-                <Grid Margin="10,0,6,0">
+                <Grid Margin="11,0,6,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
@@ -46,10 +47,10 @@
                     </Grid.ColumnDefinitions>
 
                     <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border Background="#0F766E" CornerRadius="5" Padding="6,2" Margin="0,0,8,0">
-                            <TextBlock Text="行列30" FontSize="11" FontWeight="Bold" Foreground="#CCFBF1" />
+                        <Border Background="#0F766E" CornerRadius="5" Padding="7,2" Margin="0,0,8,0">
+                            <TextBlock Text="行列30" FontSize="12.5" FontWeight="Bold" Foreground="#CCFBF1" />
                         </Border>
-                        <TextBlock Text="字根快查" FontSize="13" FontWeight="SemiBold" Foreground="#F1F5F9" VerticalAlignment="Center" />
+                        <TextBlock Text="字根快查" FontSize="15" FontWeight="SemiBold" Foreground="#F1F5F9" VerticalAlignment="Center" />
                     </StackPanel>
 
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center"
@@ -74,20 +75,20 @@
                         <Button x:Name="OpacityButton"
                                 Style="{StaticResource FlatButtonStyle}"
                                 Content="97%"
-                                Padding="6,3"
-                                FontSize="11"
-                                ToolTip="切換視窗透明度（100% / 92% / 82%）"
+                                Padding="7,4"
+                                FontSize="12.5"
+                                ToolTip="切換視窗透明度（97% / 90% / 82%）"
                                 Click="OpacityButton_Click" />
                         <Button Style="{StaticResource FlatButtonStyle}"
                                 Content="—"
                                 Padding="8,2"
-                                FontSize="12"
+                                FontSize="14"
                                 ToolTip="縮小至系統匣（Ctrl+Alt+A 可快速喚出）"
                                 Click="MinimizeToTray_Click" />
                         <Button Style="{StaticResource FlatButtonStyle}"
                                 Content="✕"
                                 Padding="8,2"
-                                FontSize="12"
+                                FontSize="14"
                                 ToolTip="結束程式"
                                 Click="CloseButton_Click" />
                     </StackPanel>
@@ -100,7 +101,6 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
                     <Border Grid.Column="0" Background="#0D121D" BorderBrush="#334155" BorderThickness="1" CornerRadius="8">
@@ -110,8 +110,8 @@
                                      Foreground="#F8FAFC"
                                      CaretBrush="#38BDF8"
                                      BorderThickness="0"
-                                     Padding="10,7,28,7"
-                                     FontSize="16"
+                                     Padding="11,8,32,8"
+                                     FontSize="18.5"
                                      VerticalContentAlignment="Center"
                                      AcceptsReturn="False"
                                      TextChanged="QueryTextBox_TextChanged"
@@ -119,15 +119,15 @@
                             <TextBlock x:Name="PlaceholderText"
                                        Text="貼上或輸入中文（支援多字）…"
                                        Foreground="#64748B"
-                                       FontSize="13.5"
-                                       Margin="12,0,28,0"
+                                       FontSize="15.5"
+                                       Margin="13,0,32,0"
                                        VerticalAlignment="Center"
                                        IsHitTestVisible="False" />
                             <Button x:Name="ClearInputButton"
                                     Style="{StaticResource FlatButtonStyle}"
                                     Content="✕"
-                                    FontSize="11"
-                                    Padding="5,2"
+                                    FontSize="13"
+                                    Padding="6,2"
                                     HorizontalAlignment="Right"
                                     VerticalAlignment="Center"
                                     Margin="0,0,4,0"
@@ -147,7 +147,7 @@
             </Border>
 
             <!-- Row 2: Mode Tabs & Actions -->
-            <Border Grid.Row="2" Background="#131926" Padding="12,6,12,6" BorderBrush="#202A3E" BorderThickness="0,0,0,1">
+            <Border Grid.Row="2" Background="#131926" Padding="12,7,12,7" BorderBrush="#202A3E" BorderThickness="0,0,0,1">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -164,7 +164,7 @@
                         <RadioButton x:Name="FavoritesTab"
                                      Style="{StaticResource TabPillStyle}"
                                      GroupName="ViewTab"
-                                     Content="難字本 (0)"
+                                     Content="難字表 (0)"
                                      Checked="ViewTab_Checked" />
                         <RadioButton x:Name="HistoryTab"
                                      Style="{StaticResource TabPillStyle}"
@@ -180,11 +180,20 @@
                                       IsChecked="True"
                                       ToolTip="自動過濾重複字元"
                                       Click="DedupToggle_Click" />
+                        <Button x:Name="AddAllHardButton"
+                                Style="{StaticResource FlatButtonStyle}"
+                                Content="＋全加難字"
+                                FontSize="13"
+                                Foreground="#FCD34D"
+                                Padding="7,4"
+                                Margin="2,0,0,0"
+                                ToolTip="將目前查詢結果全部加入難字表"
+                                Click="AddAllHardButton_Click" />
                         <Button x:Name="CopyAllButton"
                                 Style="{StaticResource FlatButtonStyle}"
                                 Content="複製全部"
-                                FontSize="11.5"
-                                Padding="7,3"
+                                FontSize="13"
+                                Padding="7,4"
                                 Margin="2,0,0,0"
                                 ToolTip="複製目前清單中所有字的字根摘要"
                                 Click="CopyAllButton_Click" />
@@ -192,8 +201,65 @@
                 </Grid>
             </Border>
 
-            <!-- Row 3: Scrollable Results Cards -->
-            <ScrollViewer Grid.Row="3"
+            <!-- Row 3: Hard-Char Quick Lookup Bar (visible only in 難字表 tab) -->
+            <Border Grid.Row="3"
+                    x:Name="HardCharQuickBar"
+                    Visibility="Collapsed"
+                    Background="#152033"
+                    Padding="12,8,12,8"
+                    BorderBrush="#253552"
+                    BorderThickness="0,0,0,1">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <Border Grid.Column="0" Background="#0D1320" BorderBrush="#334155" BorderThickness="1" CornerRadius="7">
+                        <Grid>
+                            <TextBox x:Name="HardCharFilterBox"
+                                     Background="Transparent"
+                                     Foreground="#F8FAFC"
+                                     CaretBrush="#38BDF8"
+                                     BorderThickness="0"
+                                     Padding="10,6,28,6"
+                                     FontSize="14.5"
+                                     VerticalContentAlignment="Center"
+                                     TextChanged="HardCharFilterBox_TextChanged" />
+                            <TextBlock x:Name="HardCharFilterPlaceholder"
+                                       Text="難字表速查：輸入字、鍵位(4↓/7-)或按鍵(vof)…"
+                                       Foreground="#64748B"
+                                       FontSize="13.5"
+                                       Margin="11,0,28,0"
+                                       VerticalAlignment="Center"
+                                       IsHitTestVisible="False" />
+                            <Button x:Name="ClearHardFilterButton"
+                                    Style="{StaticResource FlatButtonStyle}"
+                                    Content="✕"
+                                    FontSize="12"
+                                    Padding="5,2"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Center"
+                                    Margin="0,0,3,0"
+                                    Visibility="Collapsed"
+                                    ToolTip="清除速查篩選"
+                                    Click="ClearHardFilterButton_Click" />
+                        </Grid>
+                    </Border>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                        <ToggleButton x:Name="QuickModeToggle"
+                                      Style="{StaticResource IconToggleStyle}"
+                                      Content="速查表"
+                                      IsChecked="True"
+                                      ToolTip="切換緊湊速查表 / 完整詳細卡片"
+                                      Click="QuickModeToggle_Click" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Row 4: Scrollable Results / Hard Char Sheet -->
+            <ScrollViewer Grid.Row="4"
                           x:Name="ResultsScrollViewer"
                           VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled"
@@ -202,8 +268,8 @@
                 <StackPanel x:Name="ResultsPanel" />
             </ScrollViewer>
 
-            <!-- Row 4: Collapsible Interactive Mini Array-30 Keyboard -->
-            <Border Grid.Row="4"
+            <!-- Row 5: Collapsible Interactive Mini Array-30 Keyboard -->
+            <Border Grid.Row="5"
                     x:Name="KeyboardContainer"
                     Background="#151C2B"
                     BorderBrush="#25324B"
@@ -218,12 +284,12 @@
                         <TextBlock x:Name="KeyboardSummaryText"
                                    Grid.Column="0"
                                    Text="點選上方任一字元或編碼，於下方 30 鍵標示按鍵順序"
-                                   FontSize="11.5"
+                                   FontSize="13.5"
                                    Foreground="#94A3B8"
                                    TextTrimming="CharacterEllipsis" />
                         <TextBlock Grid.Column="1"
                                    Text="①→②→③→④"
-                                   FontSize="11"
+                                   FontSize="13"
                                    Foreground="#38BDF8"
                                    Margin="8,0,0,0" />
                     </Grid>
@@ -238,8 +304,8 @@
                 </StackPanel>
             </Border>
 
-            <!-- Row 5: Status Bar -->
-            <Border Grid.Row="5" Background="#0D111A" BorderBrush="#1F293D" BorderThickness="0,1,0,0" Padding="10,0">
+            <!-- Row 6: Status Bar -->
+            <Border Grid.Row="6" Background="#0D111A" BorderBrush="#1F293D" BorderThickness="0,1,0,0" Padding="11,0">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -248,14 +314,14 @@
                     <TextBlock x:Name="StatusText"
                                Grid.Column="0"
                                Text="已載入行列30大字集"
-                               FontSize="11"
+                               FontSize="12.5"
                                Foreground="#64748B"
                                VerticalAlignment="Center"
                                TextTrimming="CharacterEllipsis" />
                     <TextBlock x:Name="HotkeyHintText"
                                Grid.Column="1"
                                Text="熱鍵 Ctrl+Alt+A"
-                               FontSize="11"
+                               FontSize="12.5"
                                Foreground="#475569"
                                VerticalAlignment="Center"
                                Margin="8,0,0,0" />

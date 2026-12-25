@@ -6,8 +6,6 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using ArrayInputHardChar.Core;
-using Brush = System.Windows.Media.Brush;
-using Brushes = System.Windows.Media.Brushes;
 using Button = System.Windows.Controls.Button;
 using Color = System.Windows.Media.Color;
 using Cursors = System.Windows.Input.Cursors;
@@ -21,6 +19,7 @@ public partial class MainWindow : Window
 {
     private const int HotkeyId = 0x51A0;
     private static readonly string[] CircledNumbers = ["", "①", "②", "③", "④", "⑤", "⑥"];
+    private static readonly string[] DefaultHardCharSamples = ["鬱", "龜", "囊", "饕", "餮", "凹", "凸", "鼎", "肅", "承"];
     private static readonly (string Digit, string Stroke)[] BasicStrokeLegend =
     [
         ("1", "一"), ("2", "乙"), ("3", "丨"), ("4", "十"), ("5", "┐"),
@@ -32,7 +31,11 @@ public partial class MainWindow : Window
     private readonly AppUserState _state;
     private readonly string? _initialQuery;
     private readonly string? _screenshotPath;
+    private readonly string? _initialTab;
+    private readonly string? _seedHardChars;
+    private readonly string? _initialHardFilter;
     private readonly Dictionary<char, KeyTileElements> _keyboardTiles = new();
+    private readonly HashSet<string> _expandedAlternates = new(StringComparer.Ordinal);
 
     private TrayIconManager? _trayManager;
     private HwndSource? _hwndSource;
@@ -44,7 +47,6 @@ public partial class MainWindow : Window
     private IReadOnlyList<CharLookupResult> _currentDisplayedResults = Array.Empty<CharLookupResult>();
     private string? _selectedCharacter;
     private CodeEntry? _selectedCode;
-    private readonly HashSet<string> _expandedAlternates = new(StringComparer.Ordinal);
 
     private sealed record KeyTileElements(
         Border Border,
@@ -56,7 +58,10 @@ public partial class MainWindow : Window
         ArrayLookupService lookupService,
         UserDataStore userDataStore,
         string? initialQuery = null,
-        string? screenshotPath = null)
+        string? screenshotPath = null,
+        string? initialTab = null,
+        string? seedHardChars = null,
+        string? initialHardFilter = null)
     {
         InitializeComponent();
 
@@ -65,6 +70,22 @@ public partial class MainWindow : Window
         _state = userDataStore.Load();
         _initialQuery = initialQuery;
         _screenshotPath = screenshotPath;
+        _initialTab = initialTab;
+        _seedHardChars = seedHardChars;
+        _initialHardFilter = initialHardFilter;
+
+        // Upgrade legacy small default window size to fit enlarged fonts cleanly.
+        if (Math.Abs(_state.WindowWidth - 440) < 1 && Math.Abs(_state.WindowHeight - 600) < 1)
+        {
+            _state.WindowWidth = 520;
+            _state.WindowHeight = 700;
+        }
+
+        if (!string.IsNullOrWhiteSpace(_seedHardChars) && !string.IsNullOrWhiteSpace(_screenshotPath))
+        {
+            var chars = _seedHardChars.EnumerateRunes().Select(r => r.ToString());
+            UserDataStore.AddFavorites(_state, chars);
+        }
 
         BuildMiniKeyboard();
         ApplySavedState();
@@ -86,7 +107,6 @@ public partial class MainWindow : Window
         }
         else
         {
-            // Place neatly near bottom-right of primary work area by default.
             WindowStartupLocation = WindowStartupLocation.Manual;
             var work = SystemParameters.WorkArea;
             Left = Math.Max(work.Left + 24, work.Right - Width - 28);
@@ -99,10 +119,12 @@ public partial class MainWindow : Window
         WatchToggle.IsChecked = _state.ClipboardWatchEnabled;
         KeyboardToggle.IsChecked = _state.ShowKeyboard;
         DedupToggle.IsChecked = _state.DeduplicateChars;
+        QuickModeToggle.IsChecked = _state.HardCharQuickMode;
         KeyboardContainer.Visibility = _state.ShowKeyboard ? Visibility.Visible : Visibility.Collapsed;
         OpacityButton.Content = $"{(int)Math.Round(_state.WindowOpacity * 100)}%";
 
         UpdateTabLabels();
+        UpdateToolbarVisibility();
         StatusText.Text = $"已載入 {_lookupService.UniqueCharacterCount:N0} 字（Unicode 18.0 行列30大字集）";
     }
 
@@ -148,12 +170,29 @@ public partial class MainWindow : Window
         {
             SetQueryTextAndLookup(_initialQuery, recordHistory: string.IsNullOrWhiteSpace(_screenshotPath));
         }
-        else
+
+        if (string.Equals(_initialTab, "hard", StringComparison.OrdinalIgnoreCase))
+        {
+            FavoritesTab.IsChecked = true;
+            if (!string.IsNullOrWhiteSpace(_initialHardFilter))
+            {
+                HardCharFilterBox.Text = _initialHardFilter;
+            }
+            RenderCurrentView();
+        }
+        else if (string.IsNullOrWhiteSpace(_initialQuery))
         {
             RenderCurrentView();
         }
 
-        QueryTextBox.Focus();
+        if (FavoritesTab.IsChecked == true)
+        {
+            HardCharFilterBox.Focus();
+        }
+        else
+        {
+            QueryTextBox.Focus();
+        }
 
         if (!string.IsNullOrWhiteSpace(_screenshotPath))
         {
@@ -232,7 +271,6 @@ public partial class MainWindow : Window
             return;
         }
 
-        // Only auto-query reasonably short snippets containing non-ASCII characters (avoid triggering on huge English code pastes).
         string trimmed = text.Trim();
         if (trimmed.Length > 60)
         {
@@ -317,7 +355,7 @@ public partial class MainWindow : Window
             var tb = new TextBlock
             {
                 HorizontalAlignment = HorizontalAlignment.Center,
-                FontSize = 10,
+                FontSize = 12,
                 Foreground = CreateBrush("#64748B"),
                 Text = $"{digit}{stroke}"
             };
@@ -352,7 +390,7 @@ public partial class MainWindow : Window
                 var orderBadge = new TextBlock
                 {
                     Text = "",
-                    FontSize = 8.5,
+                    FontSize = 10.5,
                     FontWeight = FontWeights.Bold,
                     Foreground = CreateBrush("#0F172A"),
                     HorizontalAlignment = HorizontalAlignment.Right,
@@ -370,7 +408,7 @@ public partial class MainWindow : Window
                 var keyCap = new TextBlock
                 {
                     Text = keyInfo.KeyCap,
-                    FontSize = 11.5,
+                    FontSize = 13.5,
                     FontWeight = FontWeights.Bold,
                     Foreground = CreateBrush("#CBD5E1"),
                     HorizontalAlignment = HorizontalAlignment.Center
@@ -379,7 +417,7 @@ public partial class MainWindow : Window
                 var notation = new TextBlock
                 {
                     Text = keyInfo.ArrayNotation,
-                    FontSize = 9.5,
+                    FontSize = 11.5,
                     Foreground = CreateBrush("#64748B"),
                     HorizontalAlignment = HorizontalAlignment.Center,
                     Margin = new Thickness(0, -1, 0, 0)
@@ -403,7 +441,6 @@ public partial class MainWindow : Window
         _selectedCharacter = character;
         _selectedCode = code;
 
-        // Reset all tiles
         foreach (var tile in _keyboardTiles.Values)
         {
             tile.Border.Background = CreateBrush("#1C2538");
@@ -422,7 +459,6 @@ public partial class MainWindow : Window
             return;
         }
 
-        // Collect step numbers per key (handles repeated keys like J J A . -> ①② on J!)
         var ordersByKey = new Dictionary<char, List<int>>();
         foreach (var step in code.Steps)
         {
@@ -483,6 +519,7 @@ public partial class MainWindow : Window
 
         UpdateInputPlaceholders();
         ResultsTab.IsChecked = true;
+        UpdateToolbarVisibility();
         RenderQueryResults(recordHistory);
     }
 
@@ -493,11 +530,30 @@ public partial class MainWindow : Window
         ClearInputButton.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
     }
 
+    private void UpdateHardFilterPlaceholders()
+    {
+        bool empty = string.IsNullOrEmpty(HardCharFilterBox.Text);
+        HardCharFilterPlaceholder.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        ClearHardFilterButton.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void UpdateToolbarVisibility()
+    {
+        bool isHardTab = FavoritesTab.IsChecked == true;
+        bool isResultsTab = ResultsTab.IsChecked == true;
+        HardCharQuickBar.Visibility = isHardTab ? Visibility.Visible : Visibility.Collapsed;
+        DedupToggle.Visibility = isResultsTab ? Visibility.Visible : Visibility.Collapsed;
+        AddAllHardButton.Visibility = isResultsTab ? Visibility.Visible : Visibility.Collapsed;
+        CopyAllButton.Content = isHardTab ? "複製難字表" : "複製全部";
+    }
+
     private void RenderCurrentView()
     {
+        UpdateToolbarVisibility();
+
         if (FavoritesTab.IsChecked == true)
         {
-            RenderCharacterList(_state.Favorites, "尚無收藏的難字。\n點擊查詢卡片旁的 ☆ 即可加入難字本。");
+            RenderHardCharSheet();
         }
         else if (HistoryTab.IsChecked == true)
         {
@@ -534,6 +590,115 @@ public partial class MainWindow : Window
         StatusText.Text = $"查詢完成：共 {results.Count} 字（命中 {results.Count(r => r.Found)} 字）";
     }
 
+    private void RenderHardCharSheet()
+    {
+        if (_state.Favorites.Count == 0)
+        {
+            _currentDisplayedResults = Array.Empty<CharLookupResult>();
+            RenderEmptyHardCharGuide();
+            HighlightKeyboard(null, null);
+            StatusText.Text = "難字表目前為空";
+            return;
+        }
+
+        string filter = HardCharFilterBox.Text;
+        var filtered = _lookupService.FilterHardChars(_state.Favorites, filter);
+        _currentDisplayedResults = filtered;
+
+        if (filtered.Count == 0)
+        {
+            ResultsPanel.Children.Clear();
+            ResultsPanel.Children.Add(new TextBlock
+            {
+                Text = $"難字表中找不到符合「{filter.Trim()}」的字。\n可輸入中文字、行列鍵位（如 4↓ 或 7-）或英數按鍵（如 vof）。",
+                Foreground = CreateBrush("#94A3B8"),
+                FontSize = 14.5,
+                TextAlignment = TextAlignment.Center,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(16, 36, 16, 16)
+            });
+            HighlightKeyboard(null, null);
+            StatusText.Text = $"難字表速查：0 / {_state.Favorites.Count} 字";
+            return;
+        }
+
+        EnsureSelectionValid(filtered);
+
+        ResultsPanel.Children.Clear();
+        if (_state.HardCharQuickMode)
+        {
+            foreach (var item in filtered)
+            {
+                ResultsPanel.Children.Add(BuildQuickSheetRow(item));
+            }
+        }
+        else
+        {
+            foreach (var item in filtered)
+            {
+                ResultsPanel.Children.Add(BuildResultCard(item));
+            }
+        }
+
+        RefreshKeyboardForSelection();
+        StatusText.Text = string.IsNullOrWhiteSpace(filter)
+            ? $"難字表速查：共 {filtered.Count} 字（點選任一列顯示按鍵順序）"
+            : $"難字表速查：符合 {filtered.Count} / {_state.Favorites.Count} 字";
+    }
+
+    private void RenderEmptyHardCharGuide()
+    {
+        ResultsPanel.Children.Clear();
+
+        var card = new Border
+        {
+            Background = CreateBrush("#172033"),
+            BorderBrush = CreateBrush("#25334D"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(16),
+            Margin = new Thickness(0, 6, 0, 0)
+        };
+
+        var stack = new StackPanel();
+        stack.Children.Add(new TextBlock
+        {
+            Text = "尚無已加入的難字",
+            FontSize = 16,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = CreateBrush("#F1F5F9"),
+            Margin = new Thickness(0, 0, 0, 8)
+        });
+
+        stack.Children.Add(new TextBlock
+        {
+            Text = "• 查字後按下卡片上的「＋ 加入難字表」即可收錄。\n• 難字表支援輸入字元、行列鍵位（如 4↓ / 7-）或按鍵（如 vof）即時速查。",
+            FontSize = 14,
+            Foreground = CreateBrush("#94A3B8"),
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 12)
+        });
+
+        var sampleBtn = new Button
+        {
+            Style = (Style)FindResource("PrimaryButtonStyle"),
+            Content = "一鍵匯入 10 個常見行列難字（鬱龜囊饕餮凹凸鼎肅承）",
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        sampleBtn.Click += (_, _) =>
+        {
+            int added = UserDataStore.AddFavorites(_state, DefaultHardCharSamples);
+            UpdateTabLabels();
+            SaveState();
+            StatusText.Text = $"已匯入 {added} 個常見行列難字至難字表";
+            RenderHardCharSheet();
+        };
+
+        stack.Children.Add(sampleBtn);
+        card.Child = stack;
+        ResultsPanel.Children.Add(card);
+    }
+
     private void RenderCharacterList(IReadOnlyList<string> chars, string emptyMessage)
     {
         var results = chars.Select(_lookupService.LookupChar).ToList();
@@ -559,7 +724,7 @@ public partial class MainWindow : Window
         stack.Children.Add(new TextBlock
         {
             Text = "快速查字根",
-            FontSize = 14,
+            FontSize = 16,
             FontWeight = FontWeights.SemiBold,
             Foreground = CreateBrush("#E2E8F0"),
             Margin = new Thickness(0, 0, 0, 8)
@@ -568,7 +733,7 @@ public partial class MainWindow : Window
         string[] tips =
         [
             "• 直接按 Ctrl+V 貼上文字，或點右上「貼上查詢」立即拆碼。",
-            "• 同時顯示 標準拆碼、特別碼、一級 / 二級簡碼與候選順位。",
+            "• 點選卡片上的「＋ 加入難字表」，建立專屬難字表隨時速查。",
             "• 開啟上方「監聽」後，在任何視窗 Ctrl+C 複製中文就會自動查詢。",
             "• 全域熱鍵 Ctrl+Alt+A 可隨時從任何程式喚出或隱藏本小窗。"
         ];
@@ -578,22 +743,21 @@ public partial class MainWindow : Window
             stack.Children.Add(new TextBlock
             {
                 Text = tip,
-                FontSize = 12,
+                FontSize = 14,
                 Foreground = CreateBrush("#94A3B8"),
                 TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 0, 0, 5)
+                Margin = new Thickness(0, 0, 0, 6)
             });
         }
 
-        // Quick demo buttons for common hard characters
         var demoRow = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
         demoRow.Children.Add(new TextBlock
         {
             Text = "試查難字：",
-            FontSize = 12,
+            FontSize = 14,
             Foreground = CreateBrush("#64748B"),
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 4, 4)
+            Margin = new Thickness(0, 0, 6, 4)
         });
 
         foreach (string sample in new[] { "鬱", "龜", "囊", "饕餮", "凹凸", "行列輸入法" })
@@ -604,9 +768,9 @@ public partial class MainWindow : Window
                 Content = sample,
                 Background = CreateBrush("#1F2B42"),
                 Foreground = CreateBrush("#7DD3FC"),
-                Padding = new Thickness(8, 3, 8, 3),
-                Margin = new Thickness(0, 0, 5, 4),
-                FontSize = 12
+                Padding = new Thickness(9, 4, 9, 4),
+                Margin = new Thickness(0, 0, 6, 5),
+                FontSize = 14
             };
             btn.Click += (_, _) => SetQueryTextAndLookup(sample, recordHistory: true);
             demoRow.Children.Add(btn);
@@ -615,6 +779,28 @@ public partial class MainWindow : Window
         stack.Children.Add(demoRow);
         guideCard.Child = stack;
         ResultsPanel.Children.Add(guideCard);
+    }
+
+    private void EnsureSelectionValid(IReadOnlyList<CharLookupResult> results)
+    {
+        CharLookupResult? firstWithCode = results.FirstOrDefault(r => r.PrimaryCode is not null);
+        if (_selectedCharacter is null || !results.Any(r => r.Character == _selectedCharacter))
+        {
+            _selectedCharacter = firstWithCode?.Character;
+            _selectedCode = firstWithCode?.PrimaryCode;
+        }
+    }
+
+    private void RefreshKeyboardForSelection()
+    {
+        if (_selectedCharacter is not null && _selectedCode is not null)
+        {
+            HighlightKeyboard(_selectedCharacter, _selectedCode);
+        }
+        else
+        {
+            HighlightKeyboard(null, null);
+        }
     }
 
     private void RenderResultCards(IReadOnlyList<CharLookupResult> results, string emptyMessage)
@@ -627,7 +813,7 @@ public partial class MainWindow : Window
             {
                 Text = emptyMessage,
                 Foreground = CreateBrush("#64748B"),
-                FontSize = 13,
+                FontSize = 14.5,
                 TextAlignment = TextAlignment.Center,
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(16, 40, 16, 16)
@@ -636,41 +822,179 @@ public partial class MainWindow : Window
             return;
         }
 
-        CharLookupResult? firstWithCode = results.FirstOrDefault(r => r.PrimaryCode is not null);
-        if (_selectedCharacter is null || !results.Any(r => r.Character == _selectedCharacter))
-        {
-            _selectedCharacter = firstWithCode?.Character;
-            _selectedCode = firstWithCode?.PrimaryCode;
-        }
+        EnsureSelectionValid(results);
 
         foreach (var item in results)
         {
             ResultsPanel.Children.Add(BuildResultCard(item));
         }
 
-        if (_selectedCharacter is not null && _selectedCode is not null)
+        RefreshKeyboardForSelection();
+    }
+
+    private Border BuildQuickSheetRow(CharLookupResult result)
+    {
+        bool isSelected = result.Character == _selectedCharacter;
+
+        var row = new Border
         {
-            HighlightKeyboard(_selectedCharacter, _selectedCode);
-        }
-        else
+            Background = CreateBrush(isSelected ? "#1D2C46" : "#182133"),
+            BorderBrush = CreateBrush(isSelected ? "#38BDF8" : "#26334D"),
+            BorderThickness = new Thickness(isSelected ? 1.4 : 1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(10, 7, 8, 7),
+            Margin = new Thickness(0, 0, 0, 5),
+            Cursor = Cursors.Hand
+        };
+
+        row.MouseLeftButtonUp += (_, _) =>
         {
-            HighlightKeyboard(null, null);
+            if (result.PrimaryCode is not null)
+            {
+                SelectCharacterCode(result.Character, result.PrimaryCode);
+            }
+        };
+
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(46) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        // Big character badge
+        var charBox = new Border
+        {
+            Width = 38,
+            Height = 38,
+            Background = CreateBrush("#0F1624"),
+            BorderBrush = CreateBrush("#2A3A57"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(7),
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        charBox.Child = new TextBlock
+        {
+            Text = result.Character,
+            FontSize = 24,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = CreateBrush("#F8FAFC"),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        Grid.SetColumn(charBox, 0);
+        grid.Children.Add(charBox);
+
+        // Compact codes (Primary standard + quick special/shortcode hint)
+        var codeWrap = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
+        if (result.PrimaryCode is not null)
+        {
+            foreach (var step in result.PrimaryCode.Steps)
+            {
+                codeWrap.Children.Add(BuildKeyCapPill(step, isSelected, notationSize: 14.5, keyCapSize: 13.5));
+            }
         }
+
+        // Show compact special / shortcode badge if present
+        CodeEntry? fastCode = result.SpecialCodes.FirstOrDefault()
+            ?? result.ShortCodes1.FirstOrDefault()
+            ?? result.ShortCodes2.FirstOrDefault();
+        if (fastCode is not null && fastCode != result.PrimaryCode)
+        {
+            string fastBg = fastCode.Kind == CodeKind.Special ? "#78350F" : "#1E3A8A";
+            string fastFg = fastCode.Kind == CodeKind.Special ? "#FDE68A" : "#BFDBFE";
+            string fastText = fastCode.Kind == CodeKind.Special
+                ? $"特別 {fastCode.ArrayNotation}({fastCode.KeyCaps})"
+                : $"{(fastCode.Kind == CodeKind.ShortCode1 ? "一簡" : "二簡")} {fastCode.ArrayNotation}({fastCode.KeyCaps})#{fastCode.CandidateOrder}";
+
+            var fastBadge = new Border
+            {
+                Background = CreateBrush(fastBg),
+                CornerRadius = new CornerRadius(5),
+                Padding = new Thickness(6, 2, 6, 2),
+                Margin = new Thickness(4, 2, 0, 2),
+                VerticalAlignment = VerticalAlignment.Center,
+                Cursor = Cursors.Hand,
+                ToolTip = "點選在鍵盤顯示此特別碼 / 簡碼"
+            };
+            fastBadge.Child = new TextBlock
+            {
+                Text = fastText,
+                FontSize = 12.5,
+                Foreground = CreateBrush(fastFg)
+            };
+            fastBadge.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                SelectCharacterCode(result.Character, fastCode);
+            };
+            codeWrap.Children.Add(fastBadge);
+        }
+
+        Grid.SetColumn(codeWrap, 1);
+        grid.Children.Add(codeWrap);
+
+        // Quick actions: Copy + Remove
+        var actions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(4, 0, 0, 0)
+        };
+
+        var copyBtn = new Button
+        {
+            Style = (Style)FindResource("FlatButtonStyle"),
+            Content = "複製",
+            FontSize = 12.5,
+            Padding = new Thickness(6, 3, 6, 3),
+            ToolTip = "複製此字字根"
+        };
+        copyBtn.Click += (_, e) =>
+        {
+            e.Handled = true;
+            CopyToClipboard(result.FormatCopyText(), $"已複製「{result.Character}」字根");
+        };
+
+        var removeBtn = new Button
+        {
+            Style = (Style)FindResource("FlatButtonStyle"),
+            Content = "✕",
+            FontSize = 12.5,
+            Foreground = CreateBrush("#94A3B8"),
+            Padding = new Thickness(6, 3, 6, 3),
+            ToolTip = "從難字表移除"
+        };
+        removeBtn.Click += (_, e) =>
+        {
+            e.Handled = true;
+            _state.Favorites.Remove(result.Character);
+            UpdateTabLabels();
+            SaveState();
+            StatusText.Text = $"已將「{result.Character}」從難字表移除";
+            RenderHardCharSheet();
+        };
+
+        actions.Children.Add(copyBtn);
+        actions.Children.Add(removeBtn);
+        Grid.SetColumn(actions, 2);
+        grid.Children.Add(actions);
+
+        row.Child = grid;
+        return row;
     }
 
     private Border BuildResultCard(CharLookupResult result)
     {
         bool isSelectedCard = result.Character == _selectedCharacter;
-        bool isFav = _state.Favorites.Contains(result.Character);
+        bool isInHardList = _state.Favorites.Contains(result.Character);
 
         var card = new Border
         {
             Background = CreateBrush(isSelectedCard ? "#1D2A42" : "#182133"),
             BorderBrush = CreateBrush(isSelectedCard ? "#38BDF8" : "#26334D"),
-            BorderThickness = new Thickness(isSelectedCard ? 1.4 : 1),
-            CornerRadius = new CornerRadius(9),
-            Padding = new Thickness(11, 9, 11, 9),
-            Margin = new Thickness(0, 0, 0, 7),
+            BorderThickness = new Thickness(isSelectedCard ? 1.5 : 1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(12, 10, 12, 10),
+            Margin = new Thickness(0, 0, 0, 8),
             Cursor = Cursors.Hand
         };
 
@@ -683,10 +1007,10 @@ public partial class MainWindow : Window
         };
 
         var root = new Grid();
-        root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(68) });
+        root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(82) });
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        // Left: Character Hero + Unicode + Star/Copy buttons
+        // Left: Character Hero + Unicode + Add-to-Hard-List + Copy
         var leftStack = new StackPanel
         {
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -696,17 +1020,17 @@ public partial class MainWindow : Window
 
         var charBox = new Border
         {
-            Width = 54,
-            Height = 54,
+            Width = 64,
+            Height = 64,
             Background = CreateBrush("#0F1624"),
             BorderBrush = CreateBrush("#2A3A57"),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8)
+            CornerRadius = new CornerRadius(9)
         };
         charBox.Child = new TextBlock
         {
             Text = result.Character,
-            FontSize = 32,
+            FontSize = 38,
             FontWeight = FontWeights.SemiBold,
             Foreground = CreateBrush("#F8FAFC"),
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -717,44 +1041,42 @@ public partial class MainWindow : Window
         leftStack.Children.Add(new TextBlock
         {
             Text = result.UnicodeHex,
-            FontSize = 9.5,
+            FontSize = 11.5,
             Foreground = CreateBrush("#64748B"),
             HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, 3, 0, 3)
+            Margin = new Thickness(0, 4, 0, 5)
         });
 
-        var miniActions = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            HorizontalAlignment = HorizontalAlignment.Center
-        };
-
-        var favBtn = new Button
+        var hardBtn = new Button
         {
             Style = (Style)FindResource("FlatButtonStyle"),
-            Content = isFav ? "★" : "☆",
-            Foreground = CreateBrush(isFav ? "#FBBF24" : "#64748B"),
-            Padding = new Thickness(5, 1, 5, 1),
-            FontSize = 13,
-            ToolTip = isFav ? "移出難字本" : "加入難字本"
+            Content = isInHardList ? "✓ 已加難字" : "＋ 難字表",
+            Background = CreateBrush(isInHardList ? "#422006" : "#1B2A42"),
+            BorderBrush = CreateBrush(isInHardList ? "#F59E0B" : "#334155"),
+            Foreground = CreateBrush(isInHardList ? "#FCD34D" : "#7DD3FC"),
+            Padding = new Thickness(6, 3, 6, 3),
+            FontSize = 12,
+            FontWeight = FontWeights.SemiBold,
+            Margin = new Thickness(0, 0, 0, 4),
+            ToolTip = isInHardList ? "點此移出難字表" : "將此字加入難字表以便日後速查"
         };
-        favBtn.Click += (_, e) =>
+        hardBtn.Click += (_, e) =>
         {
             e.Handled = true;
             bool added = UserDataStore.ToggleFavorite(_state, result.Character);
             UpdateTabLabels();
             SaveState();
-            StatusText.Text = added ? $"已將「{result.Character}」加入難字本" : $"已將「{result.Character}」移出難字本";
+            StatusText.Text = added ? $"已將「{result.Character}」加入難字表" : $"已將「{result.Character}」移出難字表";
             RenderCurrentView();
         };
 
         var copyBtn = new Button
         {
             Style = (Style)FindResource("FlatButtonStyle"),
-            Content = "複製",
+            Content = "複製字根",
             Foreground = CreateBrush("#94A3B8"),
-            Padding = new Thickness(5, 2, 5, 2),
-            FontSize = 10.5,
+            Padding = new Thickness(6, 2, 6, 2),
+            FontSize = 12,
             ToolTip = "複製此字的行列字根"
         };
         copyBtn.Click += (_, e) =>
@@ -763,9 +1085,8 @@ public partial class MainWindow : Window
             CopyToClipboard(result.FormatCopyText(), $"已複製「{result.Character}」字根");
         };
 
-        miniActions.Children.Add(favBtn);
-        miniActions.Children.Add(copyBtn);
-        leftStack.Children.Add(miniActions);
+        leftStack.Children.Add(hardBtn);
+        leftStack.Children.Add(copyBtn);
 
         Grid.SetColumn(leftStack, 0);
         root.Children.Add(leftStack);
@@ -778,16 +1099,16 @@ public partial class MainWindow : Window
             rightStack.Children.Add(new TextBlock
             {
                 Text = "查無行列30字根",
-                FontSize = 13,
+                FontSize = 15,
                 Foreground = CreateBrush("#F87171"),
                 FontWeight = FontWeights.SemiBold
             });
             rightStack.Children.Add(new TextBlock
             {
                 Text = "此字元未收錄於行列30鍵碼表中。",
-                FontSize = 11.5,
+                FontSize = 13.5,
                 Foreground = CreateBrush("#64748B"),
-                Margin = new Thickness(0, 3, 0, 0)
+                Margin = new Thickness(0, 4, 0, 0)
             });
         }
         else
@@ -836,10 +1157,10 @@ public partial class MainWindow : Window
             {
                 Style = (Style)FindResource("FlatButtonStyle"),
                 Content = isExpanded ? "收合容錯拆碼 ▲" : $"展開另 {hiddenCount} 組容錯拆碼 ▼",
-                FontSize = 10.5,
+                FontSize = 12.5,
                 Foreground = CreateBrush("#7DD3FC"),
-                Padding = new Thickness(6, 2, 6, 2),
-                Margin = new Thickness(0, 1, 0, 3),
+                Padding = new Thickness(7, 3, 7, 3),
+                Margin = new Thickness(0, 1, 0, 4),
                 HorizontalAlignment = HorizontalAlignment.Left
             };
             toggleAltBtn.Click += (_, e) =>
@@ -849,7 +1170,7 @@ public partial class MainWindow : Window
                 {
                     _expandedAlternates.Add(character);
                 }
-                RenderResultCards(_currentDisplayedResults, string.Empty);
+                RenderCurrentView();
             };
             container.Children.Add(toggleAltBtn);
         }
@@ -869,8 +1190,8 @@ public partial class MainWindow : Window
         {
             Background = CreateBrush(isHighlightedCode ? "#243554" : "Transparent"),
             CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(4, 3, 4, 3),
-            Margin = new Thickness(0, 0, 0, 3),
+            Padding = new Thickness(5, 4, 5, 4),
+            Margin = new Thickness(0, 0, 0, 4),
             Cursor = Cursors.Hand,
             ToolTip = "點選可在下方鍵盤標示此組編碼的按鍵位置"
         };
@@ -883,69 +1204,29 @@ public partial class MainWindow : Window
 
         var rowPanel = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
 
-        // Category tag (for alternates, show compact "容錯" tag)
         string label = (indexInGroup > 0 && entry.Kind == CodeKind.Standard) ? "容錯" : badgeText;
         var tag = new Border
         {
             Background = CreateBrush(indexInGroup > 0 && entry.Kind == CodeKind.Standard ? "#1E293B" : badgeBgHex),
             CornerRadius = new CornerRadius(4),
-            Padding = new Thickness(5, 2, 5, 2),
+            Padding = new Thickness(6, 2, 6, 2),
             Margin = new Thickness(0, 1, 7, 1),
             VerticalAlignment = VerticalAlignment.Center
         };
         tag.Child = new TextBlock
         {
             Text = label,
-            FontSize = 10.5,
+            FontSize = 12.5,
             FontWeight = FontWeights.SemiBold,
             Foreground = CreateBrush(indexInGroup > 0 && entry.Kind == CodeKind.Standard ? "#94A3B8" : badgeFgHex)
         };
         rowPanel.Children.Add(tag);
 
-        // KeyCap pills
         foreach (var step in entry.Steps)
         {
-            var pill = new Border
-            {
-                Background = CreateBrush("#0F172A"),
-                BorderBrush = CreateBrush(isHighlightedCode ? "#38BDF8" : "#334155"),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(5),
-                Padding = new Thickness(6, 2, 6, 2),
-                Margin = new Thickness(0, 1, 4, 1),
-                ToolTip = step.IsArrayKey
-                    ? $"第 {step.StepNumber} 碼：鍵盤 {step.KeyCap} ＝ 行列 {step.ArrayNotation}（{step.BasicStroke}）\n代表字根：{step.SampleRadicals}"
-                    : $"第 {step.StepNumber} 碼：按鍵 {step.KeyCap}"
-            };
-
-            var pillContent = new StackPanel { Orientation = Orientation.Horizontal };
-            pillContent.Children.Add(new TextBlock
-            {
-                Text = step.ArrayNotation,
-                FontSize = 12.5,
-                FontWeight = FontWeights.Bold,
-                Foreground = CreateBrush("#F8FAFC"),
-                VerticalAlignment = VerticalAlignment.Center
-            });
-
-            if (step.IsArrayKey)
-            {
-                pillContent.Children.Add(new TextBlock
-                {
-                    Text = step.KeyCap,
-                    FontSize = 11.5,
-                    FontWeight = FontWeights.SemiBold,
-                    Foreground = CreateBrush("#38BDF8"),
-                    Margin = new Thickness(4, 0, 0, 0),
-                    VerticalAlignment = VerticalAlignment.Center
-                });
-            }
-
-            pill.Child = pillContent;
-            rowPanel.Children.Add(pill);
+            rowPanel.Children.Add(BuildKeyCapPill(step, isHighlightedCode, notationSize: 15, keyCapSize: 14));
         }
 
-        // Candidate hint for shortcodes or multi-candidate standard codes
         if (entry.Kind is CodeKind.ShortCode1 or CodeKind.ShortCode2 ||
             (entry.Kind == CodeKind.Standard && entry.CandidateCount > 1) ||
             entry.Kind == CodeKind.Special)
@@ -953,7 +1234,7 @@ public partial class MainWindow : Window
             rowPanel.Children.Add(new TextBlock
             {
                 Text = entry.CandidateHint,
-                FontSize = 11,
+                FontSize = 13,
                 Foreground = CreateBrush(entry.Kind == CodeKind.Special ? "#FBBF24" : "#94A3B8"),
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(4, 0, 0, 0)
@@ -964,17 +1245,59 @@ public partial class MainWindow : Window
         return rowBorder;
     }
 
+    private static Border BuildKeyCapPill(KeyStep step, bool isHighlighted, double notationSize, double keyCapSize)
+    {
+        var pill = new Border
+        {
+            Background = CreateBrush("#0F172A"),
+            BorderBrush = CreateBrush(isHighlighted ? "#38BDF8" : "#334155"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(5),
+            Padding = new Thickness(7, 2, 7, 2),
+            Margin = new Thickness(0, 1, 5, 1),
+            ToolTip = step.IsArrayKey
+                ? $"第 {step.StepNumber} 碼：鍵盤 {step.KeyCap} ＝ 行列 {step.ArrayNotation}（{step.BasicStroke}）\n代表字根：{step.SampleRadicals}"
+                : $"第 {step.StepNumber} 碼：按鍵 {step.KeyCap}"
+        };
+
+        var pillContent = new StackPanel { Orientation = Orientation.Horizontal };
+        pillContent.Children.Add(new TextBlock
+        {
+            Text = step.ArrayNotation,
+            FontSize = notationSize,
+            FontWeight = FontWeights.Bold,
+            Foreground = CreateBrush("#F8FAFC"),
+            VerticalAlignment = VerticalAlignment.Center
+        });
+
+        if (step.IsArrayKey)
+        {
+            pillContent.Children.Add(new TextBlock
+            {
+                Text = step.KeyCap,
+                FontSize = keyCapSize,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = CreateBrush("#38BDF8"),
+                Margin = new Thickness(4, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+        }
+
+        pill.Child = pillContent;
+        return pill;
+    }
+
     private void SelectCharacterCode(string character, CodeEntry code)
     {
         _selectedCharacter = character;
         _selectedCode = code;
-        RenderResultCards(_currentDisplayedResults, string.Empty);
+        RenderCurrentView();
         HighlightKeyboard(character, code);
     }
 
     private void UpdateTabLabels()
     {
-        FavoritesTab.Content = $"難字本 ({_state.Favorites.Count})";
+        FavoritesTab.Content = $"難字表 ({_state.Favorites.Count})";
         HistoryTab.Content = $"最近 ({_state.RecentHistory.Count})";
     }
 
@@ -1028,6 +1351,11 @@ public partial class MainWindow : Window
 
     private void SaveState()
     {
+        if (!string.IsNullOrWhiteSpace(_screenshotPath))
+        {
+            return;
+        }
+
         if (WindowState == WindowState.Normal)
         {
             _state.WindowLeft = Left;
@@ -1083,6 +1411,7 @@ public partial class MainWindow : Window
 
         UpdateInputPlaceholders();
         ResultsTab.IsChecked = true;
+        UpdateToolbarVisibility();
         RenderQueryResults(recordHistory: true);
     }
 
@@ -1091,11 +1420,39 @@ public partial class MainWindow : Window
         QueryTextBox.SelectAll();
     }
 
+    private void HardCharFilterBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        UpdateHardFilterPlaceholders();
+        if (FavoritesTab.IsChecked == true)
+        {
+            RenderHardCharSheet();
+        }
+    }
+
+    private void ClearHardFilterButton_Click(object sender, RoutedEventArgs e)
+    {
+        HardCharFilterBox.Clear();
+        HardCharFilterBox.Focus();
+    }
+
+    private void QuickModeToggle_Click(object sender, RoutedEventArgs e)
+    {
+        _state.HardCharQuickMode = QuickModeToggle.IsChecked == true;
+        QuickModeToggle.Content = _state.HardCharQuickMode ? "速查表" : "詳細卡";
+        SaveState();
+        RenderHardCharSheet();
+    }
+
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape)
         {
-            if (!string.IsNullOrEmpty(QueryTextBox.Text))
+            if (FavoritesTab.IsChecked == true && !string.IsNullOrEmpty(HardCharFilterBox.Text))
+            {
+                HardCharFilterBox.Clear();
+                HardCharFilterBox.Focus();
+            }
+            else if (!string.IsNullOrEmpty(QueryTextBox.Text))
             {
                 QueryTextBox.Clear();
                 QueryTextBox.Focus();
@@ -1108,7 +1465,7 @@ public partial class MainWindow : Window
         }
         else if (e.Key == Key.V && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
         {
-            if (!QueryTextBox.IsKeyboardFocusWithin)
+            if (!QueryTextBox.IsKeyboardFocusWithin && !HardCharFilterBox.IsKeyboardFocusWithin)
             {
                 PasteClipboardAndQuery();
                 e.Handled = true;
@@ -1183,16 +1540,35 @@ public partial class MainWindow : Window
         RenderCurrentView();
     }
 
+    private void AddAllHardButton_Click(object sender, RoutedEventArgs e)
+    {
+        var foundChars = _currentDisplayedResults.Where(r => r.Found).Select(r => r.Character).ToList();
+        if (foundChars.Count == 0)
+        {
+            StatusText.Text = "目前沒有可加入難字表的字";
+            return;
+        }
+
+        int added = UserDataStore.AddFavorites(_state, foundChars);
+        UpdateTabLabels();
+        SaveState();
+        StatusText.Text = added > 0
+            ? $"已新增 {added} 字至難字表（共 {_state.Favorites.Count} 字）"
+            : "目前顯示的字皆已在難字表中";
+        RenderCurrentView();
+    }
+
     private void CopyAllButton_Click(object sender, RoutedEventArgs e)
     {
         if (_currentDisplayedResults.Count == 0)
         {
-            StatusText.Text = "目前沒有可複製的查詢結果";
+            StatusText.Text = "目前沒有可複製的資料";
             return;
         }
 
         string all = string.Join(Environment.NewLine, _currentDisplayedResults.Select(r => r.FormatCopyText()));
-        CopyToClipboard(all, $"已複製 {_currentDisplayedResults.Count} 筆字根摘要");
+        string label = FavoritesTab.IsChecked == true ? "難字表" : "字根摘要";
+        CopyToClipboard(all, $"已複製 {_currentDisplayedResults.Count} 筆{label}");
     }
 
     private void ViewTab_Checked(object sender, RoutedEventArgs e)
@@ -1203,6 +1579,10 @@ public partial class MainWindow : Window
         }
 
         RenderCurrentView();
+        if (FavoritesTab.IsChecked == true)
+        {
+            HardCharFilterBox.Focus();
+        }
     }
 
     private void MinimizeToTray_Click(object sender, RoutedEventArgs e)

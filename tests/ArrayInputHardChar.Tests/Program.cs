@@ -145,11 +145,39 @@ RunTest("UserDataStore_SaveLoadFavoritesAndHistory", () =>
         Assert(reloaded.WindowWidth == 480, "Width should persist");
         Assert(reloaded.Favorites.SequenceEqual(["龜"]), "Favorites should persist");
         Assert(reloaded.RecentHistory.SequenceEqual(["鬱", "龜", "囊"]), $"Unexpected history order: {string.Join(",", reloaded.RecentHistory)}");
+
+        int addedCount = UserDataStore.AddFavorites(reloaded, ["鬱", "龜", "囊"]);
+        Assert(addedCount == 2, $"Expected 2 new favorites added, got {addedCount}");
+        Assert(reloaded.Favorites.SequenceEqual(["鬱", "囊", "龜"]), "Batch add should prepend new chars without duplicates");
     }
     finally
     {
         if (File.Exists(tempFile)) File.Delete(tempFile);
     }
+});
+
+RunTest("HardCharQuickSearch_MatchesByCharKeyCapAndArrayNotation", () =>
+{
+    var hardList = new[] { "鬱", "龜", "囊", "在", "的" };
+
+    // Empty filter returns all
+    Assert(service.FilterHardChars(hardList, "").Count == 5, "Empty filter should return all 5 hard chars");
+
+    // Filter by Chinese character
+    var byChar = service.FilterHardChars(hardList, "鬱");
+    Assert(byChar.Count == 1 && byChar[0].Character == "鬱", "Should match 鬱 directly");
+
+    // Filter by keyboard letters (case-insensitive)
+    var byKey = service.FilterHardChars(hardList, "VOF");
+    Assert(byKey.Count == 1 && byKey[0].Character == "鬱", "Should match 鬱 by keycaps VOF");
+
+    // Filter by Array notation using ASCII hyphen '7-' matching Unicode '7‐'
+    var byNotation = service.FilterHardChars(hardList, "7-7-");
+    Assert(byNotation.Any(r => r.Character == "龜"), "Should match 龜 by Array notation 7-7-");
+
+    // Filter by special code
+    var bySpecial = service.FilterHardChars(hardList, "dr");
+    Assert(bySpecial.Any(r => r.Character == "在"), "Should match 在 by special code dr");
 });
 
 Console.WriteLine();

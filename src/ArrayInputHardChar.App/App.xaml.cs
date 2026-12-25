@@ -14,6 +14,10 @@ public partial class App : System.Windows.Application
 
         string? initialQuery = null;
         string? screenshotPath = null;
+        string? initialTab = null;
+        string? seedHardChars = null;
+        string? initialHardFilter = null;
+
         for (int i = 0; i < e.Args.Length; i++)
         {
             if (e.Args[i].Equals("--query", StringComparison.OrdinalIgnoreCase) && i + 1 < e.Args.Length)
@@ -23,6 +27,18 @@ public partial class App : System.Windows.Application
             else if (e.Args[i].Equals("--screenshot", StringComparison.OrdinalIgnoreCase) && i + 1 < e.Args.Length)
             {
                 screenshotPath = e.Args[++i];
+            }
+            else if (e.Args[i].Equals("--tab", StringComparison.OrdinalIgnoreCase) && i + 1 < e.Args.Length)
+            {
+                initialTab = e.Args[++i];
+            }
+            else if (e.Args[i].Equals("--seed-hard", StringComparison.OrdinalIgnoreCase) && i + 1 < e.Args.Length)
+            {
+                seedHardChars = e.Args[++i];
+            }
+            else if (e.Args[i].Equals("--hard-filter", StringComparison.OrdinalIgnoreCase) && i + 1 < e.Args.Length)
+            {
+                initialHardFilter = e.Args[++i];
             }
         }
 
@@ -70,8 +86,19 @@ public partial class App : System.Windows.Application
             return;
         }
 
-        var store = new UserDataStore();
-        var window = new MainWindow(lookupService, store, initialQuery, screenshotPath);
+        // During automated screenshot capture, use an isolated temp state file so user data is never touched.
+        var store = isHeadlessCapture
+            ? new UserDataStore(Path.Combine(Path.GetTempPath(), $"ArrayInputHardChar_capture_{Guid.NewGuid():N}.json"))
+            : new UserDataStore();
+
+        var window = new MainWindow(
+            lookupService,
+            store,
+            initialQuery,
+            screenshotPath,
+            initialTab,
+            seedHardChars,
+            initialHardFilter);
         MainWindow = window;
         window.Show();
     }
