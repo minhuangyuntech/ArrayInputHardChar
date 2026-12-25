@@ -1,0 +1,157 @@
+using System.Diagnostics;
+using ArrayInputHardChar.Core;
+
+int passed = 0;
+int failed = 0;
+
+void Assert(bool condition, string message)
+{
+    if (!condition)
+    {
+        throw new Exception(message);
+    }
+}
+
+void RunTest(string name, Action test)
+{
+    try
+    {
+        test();
+        passed++;
+        Console.WriteLine($"[PASS] {name}");
+    }
+    catch (Exception ex)
+    {
+        failed++;
+        Console.WriteLine($"[FAIL] {name}: {ex.Message}");
+    }
+}
+
+string repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+string dataDir = Path.Combine(repoRoot, "data");
+
+var sw = Stopwatch.StartNew();
+var service = ArrayLookupService.LoadFromDirectory(dataDir);
+sw.Stop();
+Console.WriteLine($"Loaded {service.UniqueCharacterCount:N0} chars / {service.TotalEntryCount:N0} entries in {sw.ElapsedMilliseconds} ms.");
+
+RunTest("KeyMap_HasExactly30KeysAndValidNotations", () =>
+{
+    Assert(ArrayKeyMap.AllKeys.Count == 30, $"Expected 30 keys, got {ArrayKeyMap.AllKeys.Count}");
+    Assert(ArrayKeyMap.FormatArrayNotation("vof.") == "4↓ 9↑ 4‐ 9↓", $"Unexpected notation: {ArrayKeyMap.FormatArrayNotation("vof.")}");
+    Assert(ArrayKeyMap.FormatKeyCaps("vof.") == "V O F .", $"Unexpected keycaps: {ArrayKeyMap.FormatKeyCaps("vof.")}");
+    Assert(ArrayKeyMap.FormatArrayNotation("w1") == "2↑ 1", $"Unexpected symbol notation: {ArrayKeyMap.FormatArrayNotation("w1")}");
+    Assert(ArrayKeyMap.FormatCandidateKey(10) == "0", "Candidate 10 should map to key '0'");
+});
+
+RunTest("Dictionary_CoversFullUnicode18BigDataset", () =>
+{
+    Assert(service.UniqueCharacterCount > 100_000, $"Expected > 100,000 chars, got {service.UniqueCharacterCount}");
+    Assert(sw.ElapsedMilliseconds < 5000, $"Loading took too long: {sw.ElapsedMilliseconds} ms");
+});
+
+RunTest("HardChar_Yu_StandardCodeCorrect", () =>
+{
+    var res = service.LookupChar("鬱");
+    Assert(res.Found, "鬱 should be found");
+    Assert(res.UnicodeHex == "U+9B31", $"Unexpected unicode: {res.UnicodeHex}");
+    Assert(res.StandardCodes.Any(c => c.RawCode == "vof."), "鬱 should have standard code vof.");
+    Assert(res.PrimaryCode?.ArrayNotation == "4↓ 9↑ 4‐ 9↓", $"Unexpected primary notation: {res.PrimaryCode?.ArrayNotation}");
+});
+
+RunTest("HardChar_Gui_HasPrimaryAndAlternates", () =>
+{
+    var res = service.LookupChar("龜");
+    Assert(res.Found, "龜 should be found");
+    Assert(res.StandardCodes.Count >= 2, $"Expected alternates for 龜, got {res.StandardCodes.Count}");
+    Assert(res.StandardCodes[0].RawCode == "jja.", $"Unexpected primary code for 龜: {res.StandardCodes[0].RawCode}");
+    Assert(res.ShortCodes2.Any(c => c.RawCode == "jj"), "龜 should have 2-key shortcode jj");
+});
+
+RunTest("CommonChar_De_SeparatesStandardSpecialShortcode", () =>
+{
+    var res = service.LookupChar("的");
+    Assert(res.StandardCodes.Any(c => c.RawCode == "lplh"), "的 should have standard code lplh");
+    Assert(res.SpecialCodes.Any(c => c.RawCode == "t"), "的 should have special code t");
+    Assert(!res.StandardCodes.Any(c => c.RawCode == "t"), "Special code t should not be duplicated in StandardCodes");
+    Assert(res.ShortCodes1.Any(c => c.RawCode == "l" && c.CandidateOrder >= 1), "的 should have 1-key shortcode l");
+});
+
+RunTest("CommonChar_Zai_SeparatesSpecialAndShortcodes", () =>
+{
+    var res = service.LookupChar("在");
+    Assert(res.StandardCodes.Any(c => c.RawCode == "zdr"), "在 should have standard code zdr");
+    Assert(res.SpecialCodes.Any(c => c.RawCode == "dr"), "在 should have special code dr");
+    Assert(!res.StandardCodes.Any(c => c.RawCode == "dr"), "Special code dr should not be duplicated in StandardCodes");
+    Assert(res.ShortCodes1.Any(c => c.RawCode == "z"), "在 should have 1-key shortcode z");
+    Assert(res.ShortCodes2.Any(c => c.RawCode == "zd"), "在 should have 2-key shortcode zd");
+});
+
+RunTest("SimplifiedChar_SupportedInBigTable", () =>
+{
+    var res = service.LookupChar("体");
+    Assert(res.Found, "簡體字 体 should be found");
+    Assert(res.StandardCodes.Any(c => c.RawCode == "kva"), "体 should have code kva");
+});
+
+RunTest("SurrogatePair_ExtBChar_HandledByRune", () =>
+{
+    var results = service.LookupText("測試𨑨字");
+    Assert(results.Count == 4, $"Expected 4 runes, got {results.Count}");
+    var extChar = results[2];
+    Assert(extChar.Character == "𨑨", $"Expected 𨑨, got {extChar.Character}");
+    Assert(extChar.UnicodeHex == "U+28468", $"Expected U+28468, got {extChar.UnicodeHex}");
+    Assert(extChar.Found && extChar.StandardCodes.Any(c => c.RawCode == "pni"), "𨑨 should map to pni");
+});
+
+RunTest("LookupText_FiltersAsciiAndSupportsDedupToggle", () =>
+{
+    var deduped = service.LookupText("Hello 鬱鬱寡歡 2026!", deduplicate: true);
+    Assert(deduped.Count == 3, $"Expected 3 deduped chars, got {deduped.Count}");
+    Assert(string.Concat(deduped.Select(r => r.Character)) == "鬱寡歡", "Unexpected deduped sequence");
+
+    var raw = service.LookupText("鬱鬱寡歡", deduplicate: false);
+    Assert(raw.Count == 4, $"Expected 4 non-deduped chars, got {raw.Count}");
+});
+
+RunTest("UnknownChar_ReturnsNotFoundCleanly", () =>
+{
+    var res = service.LookupChar("🚀");
+    Assert(!res.Found, "Emoji 🚀 should not be found");
+    Assert(res.UnicodeHex == "U+1F680", $"Unexpected unicode: {res.UnicodeHex}");
+    Assert(res.FormatCopyText().Contains("查無行列30字根"), "Copy text should clearly indicate not found");
+});
+
+RunTest("UserDataStore_SaveLoadFavoritesAndHistory", () =>
+{
+    string tempFile = Path.Combine(Path.GetTempPath(), $"array_test_{Guid.NewGuid():N}.json");
+    try
+    {
+        var store = new UserDataStore(tempFile);
+        var state = store.Load();
+        Assert(state.Topmost, "Default Topmost should be true");
+        Assert(!state.ClipboardWatchEnabled, "Default ClipboardWatchEnabled should be false");
+
+        Assert(UserDataStore.ToggleFavorite(state, "鬱"), "First toggle should add favorite");
+        Assert(!UserDataStore.ToggleFavorite(state, "鬱"), "Second toggle should remove favorite");
+        UserDataStore.ToggleFavorite(state, "龜");
+        UserDataStore.AddHistory(state, ["鬱", "龜", "囊"]);
+        UserDataStore.AddHistory(state, ["鬱"]);
+
+        state.WindowWidth = 480;
+        store.Save(state);
+
+        var reloaded = store.Load();
+        Assert(reloaded.WindowWidth == 480, "Width should persist");
+        Assert(reloaded.Favorites.SequenceEqual(["龜"]), "Favorites should persist");
+        Assert(reloaded.RecentHistory.SequenceEqual(["鬱", "龜", "囊"]), $"Unexpected history order: {string.Join(",", reloaded.RecentHistory)}");
+    }
+    finally
+    {
+        if (File.Exists(tempFile)) File.Delete(tempFile);
+    }
+});
+
+Console.WriteLine();
+Console.WriteLine($"Summary: {passed} passed, {failed} failed.");
+return failed == 0 ? 0 : 1;

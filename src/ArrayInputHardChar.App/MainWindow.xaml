@@ -1,0 +1,266 @@
+<Window x:Class="ArrayInputHardChar.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="行列30 字根快查"
+        Width="450"
+        Height="640"
+        MinWidth="370"
+        MinHeight="400"
+        WindowStyle="None"
+        AllowsTransparency="False"
+        Background="#111622"
+        Foreground="#F1F5F9"
+        FontFamily="Microsoft JhengHei UI, Segoe UI"
+        ResizeMode="CanResize"
+        Topmost="True"
+        ShowInTaskbar="True"
+        PreviewKeyDown="Window_PreviewKeyDown">
+
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="38"
+                            CornerRadius="10"
+                            GlassFrameThickness="0"
+                            ResizeBorderThickness="6"
+                            UseAeroCaptionButtons="False" />
+    </shell:WindowChrome.WindowChrome>
+
+    <Border BorderBrush="#2A364F" BorderThickness="1" Background="#111622">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="38" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="26" />
+            </Grid.RowDefinitions>
+
+            <!-- Row 0: Compact Title Bar -->
+            <Border Grid.Row="0" Background="#151C2C" BorderBrush="#232E45" BorderThickness="0,0,0,1">
+                <Grid Margin="10,0,6,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Background="#0F766E" CornerRadius="5" Padding="6,2" Margin="0,0,8,0">
+                            <TextBlock Text="行列30" FontSize="11" FontWeight="Bold" Foreground="#CCFBF1" />
+                        </Border>
+                        <TextBlock Text="字根快查" FontSize="13" FontWeight="SemiBold" Foreground="#F1F5F9" VerticalAlignment="Center" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center"
+                                shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                        <ToggleButton x:Name="PinToggle"
+                                      Style="{StaticResource IconToggleStyle}"
+                                      Content="置頂"
+                                      ToolTip="固定在所有視窗最上層"
+                                      IsChecked="True"
+                                      Click="PinToggle_Click" />
+                        <ToggleButton x:Name="WatchToggle"
+                                      Style="{StaticResource IconToggleStyle}"
+                                      Content="監聽"
+                                      ToolTip="開啟後，任何視窗 Ctrl+C 複製中文就會自動查詢"
+                                      Click="WatchToggle_Click" />
+                        <ToggleButton x:Name="KeyboardToggle"
+                                      Style="{StaticResource IconToggleStyle}"
+                                      Content="鍵盤"
+                                      ToolTip="顯示 / 收合行列30 迷你鍵盤示意圖"
+                                      IsChecked="True"
+                                      Click="KeyboardToggle_Click" />
+                        <Button x:Name="OpacityButton"
+                                Style="{StaticResource FlatButtonStyle}"
+                                Content="97%"
+                                Padding="6,3"
+                                FontSize="11"
+                                ToolTip="切換視窗透明度（100% / 92% / 82%）"
+                                Click="OpacityButton_Click" />
+                        <Button Style="{StaticResource FlatButtonStyle}"
+                                Content="—"
+                                Padding="8,2"
+                                FontSize="12"
+                                ToolTip="縮小至系統匣（Ctrl+Alt+A 可快速喚出）"
+                                Click="MinimizeToTray_Click" />
+                        <Button Style="{StaticResource FlatButtonStyle}"
+                                Content="✕"
+                                Padding="8,2"
+                                FontSize="12"
+                                ToolTip="結束程式"
+                                Click="CloseButton_Click" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Row 1: Instant Paste & Search Box -->
+            <Border Grid.Row="1" Background="#161E2E" Padding="12,10,12,10" BorderBrush="#232E45" BorderThickness="0,0,0,1">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <Border Grid.Column="0" Background="#0D121D" BorderBrush="#334155" BorderThickness="1" CornerRadius="8">
+                        <Grid>
+                            <TextBox x:Name="QueryTextBox"
+                                     Background="Transparent"
+                                     Foreground="#F8FAFC"
+                                     CaretBrush="#38BDF8"
+                                     BorderThickness="0"
+                                     Padding="10,7,28,7"
+                                     FontSize="16"
+                                     VerticalContentAlignment="Center"
+                                     AcceptsReturn="False"
+                                     TextChanged="QueryTextBox_TextChanged"
+                                     GotKeyboardFocus="QueryTextBox_GotKeyboardFocus" />
+                            <TextBlock x:Name="PlaceholderText"
+                                       Text="貼上或輸入中文（支援多字）…"
+                                       Foreground="#64748B"
+                                       FontSize="13.5"
+                                       Margin="12,0,28,0"
+                                       VerticalAlignment="Center"
+                                       IsHitTestVisible="False" />
+                            <Button x:Name="ClearInputButton"
+                                    Style="{StaticResource FlatButtonStyle}"
+                                    Content="✕"
+                                    FontSize="11"
+                                    Padding="5,2"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Center"
+                                    Margin="0,0,4,0"
+                                    Visibility="Collapsed"
+                                    ToolTip="清空輸入（Esc）"
+                                    Click="ClearInputButton_Click" />
+                        </Grid>
+                    </Border>
+
+                    <Button Grid.Column="1"
+                            Style="{StaticResource PrimaryButtonStyle}"
+                            Content="貼上查詢"
+                            Margin="8,0,0,0"
+                            ToolTip="讀取剪貼簿並立即查詢字根"
+                            Click="PasteQueryButton_Click" />
+                </Grid>
+            </Border>
+
+            <!-- Row 2: Mode Tabs & Actions -->
+            <Border Grid.Row="2" Background="#131926" Padding="12,6,12,6" BorderBrush="#202A3E" BorderThickness="0,0,0,1">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <RadioButton x:Name="ResultsTab"
+                                     Style="{StaticResource TabPillStyle}"
+                                     GroupName="ViewTab"
+                                     Content="查詢結果"
+                                     IsChecked="True"
+                                     Checked="ViewTab_Checked" />
+                        <RadioButton x:Name="FavoritesTab"
+                                     Style="{StaticResource TabPillStyle}"
+                                     GroupName="ViewTab"
+                                     Content="難字本 (0)"
+                                     Checked="ViewTab_Checked" />
+                        <RadioButton x:Name="HistoryTab"
+                                     Style="{StaticResource TabPillStyle}"
+                                     GroupName="ViewTab"
+                                     Content="最近 (0)"
+                                     Checked="ViewTab_Checked" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <ToggleButton x:Name="DedupToggle"
+                                      Style="{StaticResource IconToggleStyle}"
+                                      Content="去重複"
+                                      IsChecked="True"
+                                      ToolTip="自動過濾重複字元"
+                                      Click="DedupToggle_Click" />
+                        <Button x:Name="CopyAllButton"
+                                Style="{StaticResource FlatButtonStyle}"
+                                Content="複製全部"
+                                FontSize="11.5"
+                                Padding="7,3"
+                                Margin="2,0,0,0"
+                                ToolTip="複製目前清單中所有字的字根摘要"
+                                Click="CopyAllButton_Click" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Row 3: Scrollable Results Cards -->
+            <ScrollViewer Grid.Row="3"
+                          x:Name="ResultsScrollViewer"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
+                          Padding="10,8,10,8"
+                          Background="#111622">
+                <StackPanel x:Name="ResultsPanel" />
+            </ScrollViewer>
+
+            <!-- Row 4: Collapsible Interactive Mini Array-30 Keyboard -->
+            <Border Grid.Row="4"
+                    x:Name="KeyboardContainer"
+                    Background="#151C2B"
+                    BorderBrush="#25324B"
+                    BorderThickness="0,1,0,0"
+                    Padding="10,8,10,8">
+                <StackPanel>
+                    <Grid Margin="0,0,0,5">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="KeyboardSummaryText"
+                                   Grid.Column="0"
+                                   Text="點選上方任一字元或編碼，於下方 30 鍵標示按鍵順序"
+                                   FontSize="11.5"
+                                   Foreground="#94A3B8"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Grid.Column="1"
+                                   Text="①→②→③→④"
+                                   FontSize="11"
+                                   Foreground="#38BDF8"
+                                   Margin="8,0,0,0" />
+                    </Grid>
+
+                    <!-- Column basic stroke legend -->
+                    <UniformGrid x:Name="StrokeLegendGrid" Columns="10" Margin="0,0,0,4" />
+
+                    <!-- 3 Rows of Array-30 keys -->
+                    <Grid x:Name="KeyRow0Grid" Margin="0,0,14,3" />
+                    <Grid x:Name="KeyRow1Grid" Margin="7,0,7,3" />
+                    <Grid x:Name="KeyRow2Grid" Margin="14,0,0,0" />
+                </StackPanel>
+            </Border>
+
+            <!-- Row 5: Status Bar -->
+            <Border Grid.Row="5" Background="#0D111A" BorderBrush="#1F293D" BorderThickness="0,1,0,0" Padding="10,0">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="StatusText"
+                               Grid.Column="0"
+                               Text="已載入行列30大字集"
+                               FontSize="11"
+                               Foreground="#64748B"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="HotkeyHintText"
+                               Grid.Column="1"
+                               Text="熱鍵 Ctrl+Alt+A"
+                               FontSize="11"
+                               Foreground="#475569"
+                               VerticalAlignment="Center"
+                               Margin="8,0,0,0" />
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</Window>
