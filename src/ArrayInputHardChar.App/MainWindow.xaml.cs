@@ -1389,8 +1389,8 @@ public partial class MainWindow : Window
         {
             _practiceFeedbackIsCorrect = true;
             _practiceFeedbackText = T(
-                $"✓ 答對了（{eval.MatchedLabel}）！按 Enter / 空白鍵 進下一題，或點下方移除此難字。",
-                $"✓ 答对了（{eval.MatchedLabel}）！按 Enter / 空格 进下一题，或点下方移除此难字。");
+                $"✓ 答對！（{eval.MatchedLabel}）按 Enter / 空白鍵 進下一題",
+                $"✓ 答对！（{eval.MatchedLabel}）按 Enter / 空格 进下一题");
             RenderPracticeView();
             HighlightKeyboard(target.Character, eval.MatchedCode);
         }
