@@ -18,6 +18,7 @@ public partial class App : System.Windows.Application
         string? seedHardChars = null;
         string? initialHardFilter = null;
         bool? forceSimplified = null;
+        string? practiceSubmitInput = null;
 
         for (int i = 0; i < e.Args.Length; i++)
         {
@@ -44,6 +45,10 @@ public partial class App : System.Windows.Application
             else if (e.Args[i].Equals("--simplified", StringComparison.OrdinalIgnoreCase))
             {
                 forceSimplified = true;
+            }
+            else if (e.Args[i].Equals("--practice-submit", StringComparison.OrdinalIgnoreCase) && i + 1 < e.Args.Length)
+            {
+                practiceSubmitInput = e.Args[++i];
             }
         }
 
@@ -104,7 +109,8 @@ public partial class App : System.Windows.Application
             initialTab,
             seedHardChars,
             initialHardFilter,
-            forceSimplified);
+            forceSimplified,
+            practiceSubmitInput);
         MainWindow = window;
         window.Show();
     }

@@ -34,8 +34,10 @@ public partial class MainWindow : Window
     private readonly string? _initialTab;
     private readonly string? _seedHardChars;
     private readonly string? _initialHardFilter;
+    private readonly string? _practiceSubmitInput;
     private readonly Dictionary<char, KeyTileElements> _keyboardTiles = new();
     private readonly HashSet<string> _expandedAlternates = new(StringComparer.Ordinal);
+    private readonly PracticeDeck _practiceDeck = new();
 
     private TrayIconManager? _trayManager;
     private HwndSource? _hwndSource;
@@ -48,6 +50,11 @@ public partial class MainWindow : Window
     private string? _selectedCharacter;
     private CodeEntry? _selectedCode;
     private string? _selectedCodeContextLabel;
+    private System.Windows.Controls.TextBox? _practiceInputBox;
+    private WrapPanel? _practiceLiveEchoPanel;
+    private string _practiceFeedbackText = string.Empty;
+    private bool? _practiceFeedbackIsCorrect;
+    private bool _practiceShuffle;
 
     private bool IsSimplified => _state.UseSimplifiedChinese;
     private string T(string trad, string simp) => IsSimplified ? simp : trad;
@@ -66,7 +73,8 @@ public partial class MainWindow : Window
         string? initialTab = null,
         string? seedHardChars = null,
         string? initialHardFilter = null,
-        bool? forceSimplified = null)
+        bool? forceSimplified = null,
+        string? practiceSubmitInput = null)
     {
         InitializeComponent();
 
@@ -78,6 +86,7 @@ public partial class MainWindow : Window
         _initialTab = initialTab;
         _seedHardChars = seedHardChars;
         _initialHardFilter = initialHardFilter;
+        _practiceSubmitInput = practiceSubmitInput;
 
         if (forceSimplified.HasValue)
         {
@@ -159,6 +168,9 @@ public partial class MainWindow : Window
         PasteQueryButton.ToolTip = T("讀取剪貼簿並立即查詢字根", "读取剪贴板并立即查询字根");
 
         ResultsTab.Content = T("查詢結果", "查询结果");
+        PracticeTab.Content = T("練習", "练习");
+        StartPracticeFromHardButton.Content = T("開始練習", "开始练习");
+        StartPracticeFromHardButton.ToolTip = T("將難字表中的字進行行列拆碼拼寫練習", "将难字表中的字进行行列拆码拼写练习");
         DedupToggle.Content = T("去重複", "去重复");
         DedupToggle.ToolTip = T("自動過濾重複字元", "自动过滤重复字符");
         AddAllHardButton.Content = T("＋全加難字", "＋全加难字");
@@ -235,6 +247,17 @@ public partial class MainWindow : Window
             }
             RenderCurrentView();
         }
+        else if (string.Equals(_initialTab, "practice", StringComparison.OrdinalIgnoreCase))
+        {
+            PracticeTab.IsChecked = true;
+            _practiceDeck.Reset(_state.Favorites, shuffle: _practiceShuffle);
+            RenderCurrentView();
+            if (!string.IsNullOrWhiteSpace(_practiceSubmitInput) && _practiceInputBox is not null)
+            {
+                _practiceInputBox.Text = _practiceSubmitInput;
+                SubmitPracticeAnswer();
+            }
+        }
         else if (string.IsNullOrWhiteSpace(_initialQuery))
         {
             RenderCurrentView();
@@ -243,6 +266,10 @@ public partial class MainWindow : Window
         if (FavoritesTab.IsChecked == true)
         {
             HardCharFilterBox.Focus();
+        }
+        else if (PracticeTab.IsChecked == true)
+        {
+            _practiceInputBox?.Focus();
         }
         else
         {
@@ -608,9 +635,11 @@ public partial class MainWindow : Window
     {
         bool isHardTab = FavoritesTab.IsChecked == true;
         bool isResultsTab = ResultsTab.IsChecked == true;
+        bool isPracticeTab = PracticeTab.IsChecked == true;
         HardCharQuickBar.Visibility = isHardTab ? Visibility.Visible : Visibility.Collapsed;
         DedupToggle.Visibility = isResultsTab ? Visibility.Visible : Visibility.Collapsed;
         AddAllHardButton.Visibility = isResultsTab ? Visibility.Visible : Visibility.Collapsed;
+        CopyAllButton.Visibility = isPracticeTab ? Visibility.Collapsed : Visibility.Visible;
         CopyAllButton.Content = isHardTab
             ? T("複製難字表", "复制难字表")
             : T("複製全部", "复制全部");
@@ -620,7 +649,11 @@ public partial class MainWindow : Window
     {
         UpdateToolbarVisibility();
 
-        if (FavoritesTab.IsChecked == true)
+        if (PracticeTab.IsChecked == true)
+        {
+            RenderPracticeView();
+        }
+        else if (FavoritesTab.IsChecked == true)
         {
             RenderHardCharSheet();
         }
@@ -781,6 +814,668 @@ public partial class MainWindow : Window
         stack.Children.Add(sampleBtn);
         card.Child = stack;
         ResultsPanel.Children.Add(card);
+    }
+
+    // --- Hard-Char Spelling Practice View ---
+
+    private void RenderPracticeView()
+    {
+        _practiceDeck.SyncWithFavorites(_state.Favorites);
+        _practiceInputBox = null;
+        _practiceLiveEchoPanel = null;
+        ResultsPanel.Children.Clear();
+
+        if (_practiceDeck.IsEmpty)
+        {
+            RenderEmptyPracticeGuide();
+            HighlightKeyboard(null, null);
+            StatusText.Text = _practiceDeck.MasteredRemovedCount > 0
+                ? T("難字練習完成：所有難字已記住並移除！", "难字练习完成：所有难字已记住并移除！")
+                : T("難字表目前為空，尚無可練習的字", "难字表当前为空，暂无可练习的字");
+            return;
+        }
+
+        string rawChar = _practiceDeck.CurrentCharacter!;
+        var target = _lookupService.LookupChar(rawChar, simplifiedMode: IsSimplified);
+        _currentDisplayedResults = [target];
+
+        // 1. Progress & Session Controls Bar
+        var topBar = new Grid { Margin = new Thickness(0, 2, 0, 8) };
+        topBar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        topBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var statsWrap = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
+        statsWrap.Children.Add(CreateStatPill(
+            T($"第 {_practiceDeck.CurrentIndex + 1} / {_practiceDeck.Count} 題", $"第 {_practiceDeck.CurrentIndex + 1} / {_practiceDeck.Count} 题"),
+            "#1E3A5F", "#7DD3FC"));
+        statsWrap.Children.Add(CreateStatPill(
+            T($"答對 {_practiceDeck.CorrectCount}", $"答对 {_practiceDeck.CorrectCount}"),
+            "#134E4A", "#5EEAD4"));
+        if (_practiceDeck.CurrentStreak > 0)
+        {
+            statsWrap.Children.Add(CreateStatPill(
+                T($"連對 {_practiceDeck.CurrentStreak}", $"连对 {_practiceDeck.CurrentStreak}"),
+                "#78350F", "#FDE68A"));
+        }
+        if (_practiceDeck.MasteredRemovedCount > 0)
+        {
+            statsWrap.Children.Add(CreateStatPill(
+                T($"已記住移除 {_practiceDeck.MasteredRemovedCount}", $"已记住移除 {_practiceDeck.MasteredRemovedCount}"),
+                "#14532D", "#86EFAC"));
+        }
+        Grid.SetColumn(statsWrap, 0);
+        topBar.Children.Add(statsWrap);
+
+        var sessionBtns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        var shuffleToggle = new System.Windows.Controls.Primitives.ToggleButton
+        {
+            Style = (Style)FindResource("IconToggleStyle"),
+            Content = T("隨機", "随机"),
+            IsChecked = _practiceShuffle,
+            ToolTip = T("隨機打亂練習順序", "随机打乱练习顺序")
+        };
+        shuffleToggle.Click += (_, _) =>
+        {
+            _practiceShuffle = shuffleToggle.IsChecked == true;
+            _practiceDeck.Reset(_state.Favorites, shuffle: _practiceShuffle);
+            ClearPracticeFeedback();
+            RenderPracticeView();
+        };
+
+        var resetBtn = new Button
+        {
+            Style = (Style)FindResource("FlatButtonStyle"),
+            Content = T("重練", "重练"),
+            FontSize = 13,
+            Padding = new Thickness(7, 4, 7, 4),
+            ToolTip = T("重新開始本輪難字練習", "重新开始本轮难字练习")
+        };
+        resetBtn.Click += (_, _) =>
+        {
+            _practiceDeck.Reset(_state.Favorites, shuffle: _practiceShuffle);
+            ClearPracticeFeedback();
+            RenderPracticeView();
+        };
+
+        sessionBtns.Children.Add(shuffleToggle);
+        sessionBtns.Children.Add(resetBtn);
+        Grid.SetColumn(sessionBtns, 1);
+        topBar.Children.Add(sessionBtns);
+        ResultsPanel.Children.Add(topBar);
+
+        // 2. Main Practice Card
+        var card = new Border
+        {
+            Background = CreateBrush("#172033"),
+            BorderBrush = CreateBrush(_practiceFeedbackIsCorrect == true
+                ? "#10B981"
+                : _practiceFeedbackIsCorrect == false
+                    ? "#EF4444"
+                    : "#2A3955"),
+            BorderThickness = new Thickness(_practiceFeedbackIsCorrect.HasValue ? 1.6 : 1),
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(14, 10, 14, 10)
+        };
+
+        var cardStack = new StackPanel();
+
+        // Hero character + Unicode/Source
+        var heroGrid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+        heroGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        heroGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        var charBox = new Border
+        {
+            Width = 78,
+            Height = 78,
+            Background = CreateBrush("#0D1320"),
+            BorderBrush = CreateBrush("#334155"),
+            BorderThickness = new Thickness(1.2),
+            CornerRadius = new CornerRadius(11),
+            Margin = new Thickness(0, 0, 12, 0)
+        };
+        charBox.Child = new TextBlock
+        {
+            Text = target.Character,
+            FontSize = 48,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = CreateBrush("#F8FAFC"),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        Grid.SetColumn(charBox, 0);
+        heroGrid.Children.Add(charBox);
+
+        var promptStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        string metaText = target.SourceCharacter is not null
+            ? $"{target.UnicodeHex} ｜ {T("原繁體", "原繁体")}：{target.SourceCharacter}"
+            : target.UnicodeHex;
+        promptStack.Children.Add(new TextBlock
+        {
+            Text = T("請輸入此字的行列30字根按鍵", "请输入此字的行列30字根按键"),
+            FontSize = 15,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = CreateBrush("#E2E8F0")
+        });
+        promptStack.Children.Add(new TextBlock
+        {
+            Text = metaText,
+            FontSize = 12.5,
+            Foreground = CreateBrush("#64748B"),
+            Margin = new Thickness(0, 3, 0, 6)
+        });
+
+        // Live typed keycaps echo
+        _practiceLiveEchoPanel = new WrapPanel { MinHeight = 30 };
+        promptStack.Children.Add(_practiceLiveEchoPanel);
+
+        Grid.SetColumn(promptStack, 1);
+        heroGrid.Children.Add(promptStack);
+        cardStack.Children.Add(heroGrid);
+
+        // Input row (IME disabled so Array keys can be typed directly even when Chinese IME is active!)
+        var inputGrid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+        inputGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        inputGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var inputBorder = new Border
+        {
+            Background = CreateBrush("#0D121D"),
+            BorderBrush = CreateBrush("#38BDF8"),
+            BorderThickness = new Thickness(1.2),
+            CornerRadius = new CornerRadius(8)
+        };
+
+        var inputInner = new Grid();
+        var inputBox = new System.Windows.Controls.TextBox
+        {
+            Background = System.Windows.Media.Brushes.Transparent,
+            Foreground = CreateBrush("#F8FAFC"),
+            CaretBrush = CreateBrush("#38BDF8"),
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(11, 7, 11, 7),
+            FontSize = 19,
+            FontFamily = new System.Windows.Media.FontFamily("Consolas, Microsoft JhengHei UI"),
+            MaxLength = 8,
+            VerticalContentAlignment = VerticalAlignment.Center
+        };
+        InputMethod.SetIsInputMethodEnabled(inputBox, false);
+        _practiceInputBox = inputBox;
+
+        var inputHint = new TextBlock
+        {
+            Text = T("直接打行列鍵（如 vof.），按 空白鍵 / Enter 送出", "直接打行列键（如 vof.），按 空格 / Enter 提交"),
+            Foreground = CreateBrush("#64748B"),
+            FontSize = 13.5,
+            Margin = new Thickness(12, 0, 8, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false
+        };
+
+        inputBox.TextChanged += (_, _) =>
+        {
+            inputHint.Visibility = string.IsNullOrEmpty(inputBox.Text) ? Visibility.Visible : Visibility.Collapsed;
+            UpdatePracticeLiveEcho(inputBox.Text);
+        };
+
+        inputBox.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter || e.Key == Key.Space)
+            {
+                e.Handled = true;
+                if (_practiceDeck.CurrentAnsweredCorrectly)
+                {
+                    AdvanceToNextPracticeQuestion();
+                }
+                else
+                {
+                    SubmitPracticeAnswer();
+                }
+            }
+            else if (e.Key == Key.Tab)
+            {
+                e.Handled = true;
+                RevealNextPracticeHint(target);
+            }
+        };
+
+        inputInner.Children.Add(inputBox);
+        inputInner.Children.Add(inputHint);
+        inputBorder.Child = inputInner;
+        Grid.SetColumn(inputBorder, 0);
+        inputGrid.Children.Add(inputBorder);
+
+        var submitBtn = new Button
+        {
+            Style = (Style)FindResource("PrimaryButtonStyle"),
+            Content = _practiceDeck.CurrentAnsweredCorrectly ? T("下一題 →", "下一题 →") : T("檢查", "检查"),
+            Margin = new Thickness(8, 0, 0, 0),
+            Padding = new Thickness(15, 7, 15, 7)
+        };
+        submitBtn.Click += (_, _) =>
+        {
+            if (_practiceDeck.CurrentAnsweredCorrectly)
+            {
+                AdvanceToNextPracticeQuestion();
+            }
+            else
+            {
+                SubmitPracticeAnswer();
+            }
+        };
+        Grid.SetColumn(submitBtn, 1);
+        inputGrid.Children.Add(submitBtn);
+        cardStack.Children.Add(inputGrid);
+
+        // Feedback or Hint / Revealed Answer box
+        if (!string.IsNullOrEmpty(_practiceFeedbackText))
+        {
+            var fbBorder = new Border
+            {
+                Background = CreateBrush(_practiceFeedbackIsCorrect == true ? "#064E3B" : "#450A0A"),
+                BorderBrush = CreateBrush(_practiceFeedbackIsCorrect == true ? "#10B981" : "#EF4444"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(7),
+                Padding = new Thickness(10, 6, 10, 6),
+                Margin = new Thickness(0, 0, 0, 7)
+            };
+            fbBorder.Child = new TextBlock
+            {
+                Text = _practiceFeedbackText,
+                FontSize = 13.5,
+                Foreground = CreateBrush(_practiceFeedbackIsCorrect == true ? "#A7F3D0" : "#FECACA"),
+                TextWrapping = TextWrapping.Wrap
+            };
+            cardStack.Children.Add(fbBorder);
+        }
+
+        if (_practiceDeck.AnswerRevealed || _practiceDeck.CurrentAnsweredCorrectly)
+        {
+            var answerBox = new Border
+            {
+                Background = CreateBrush("#10192B"),
+                BorderBrush = CreateBrush("#293855"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(8, 5, 8, 3),
+                Margin = new Thickness(0, 0, 0, 7)
+            };
+            var ansStack = new StackPanel();
+            AddCodeGroup(ansStack, target.Character, T("標準", "标准"), "#0F766E", "#5EEAD4", target.StandardCodes);
+            AddCodeGroup(ansStack, target.Character, T("特別", "特别"), "#92400E", "#FCD34D", target.SpecialCodes);
+            foreach (var cp in target.Counterparts)
+            {
+                ansStack.Children.Add(BuildCounterpartRow(target.Character, cp));
+            }
+            answerBox.Child = ansStack;
+            cardStack.Children.Add(answerBox);
+        }
+        else if (_practiceDeck.RevealedHintSteps > 0 && target.PrimaryCode is not null)
+        {
+            var revealedSteps = target.PrimaryCode.Steps.Take(_practiceDeck.RevealedHintSteps).ToList();
+            var hintBox = new Border
+            {
+                Background = CreateBrush("#16233A"),
+                BorderBrush = CreateBrush("#38BDF8"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(7),
+                Padding = new Thickness(9, 6, 9, 6),
+                Margin = new Thickness(0, 0, 0, 10)
+            };
+            var hintRow = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
+            hintRow.Children.Add(new TextBlock
+            {
+                Text = T($"前 {revealedSteps.Count} 碼提示：", $"前 {revealedSteps.Count} 码提示："),
+                FontSize = 13.5,
+                Foreground = CreateBrush("#7DD3FC"),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 6, 0)
+            });
+            foreach (var step in revealedSteps)
+            {
+                hintRow.Children.Add(BuildKeyCapPill(step, isHighlighted: true, notationSize: 14.5, keyCapSize: 13.5));
+            }
+            hintBox.Child = hintRow;
+            cardStack.Children.Add(hintBox);
+        }
+
+        // Helper Controls Row (hide Hint/Reveal once already answered correctly so Mastery Removal stays above the fold!)
+        if (!_practiceDeck.CurrentAnsweredCorrectly)
+        {
+            var controlsRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
+
+            var hintBtn = new Button
+            {
+                Style = (Style)FindResource("FlatButtonStyle"),
+                Content = T("💡 提示下一碼 (Tab)", "💡 提示下一码 (Tab)"),
+                Background = CreateBrush("#1C2942"),
+                Foreground = CreateBrush("#7DD3FC"),
+                Padding = new Thickness(9, 5, 9, 5),
+                Margin = new Thickness(0, 0, 6, 4)
+            };
+            hintBtn.Click += (_, _) => RevealNextPracticeHint(target);
+
+            var revealBtn = new Button
+            {
+                Style = (Style)FindResource("FlatButtonStyle"),
+                Content = T("顯示答案", "显示答案"),
+                Background = CreateBrush("#1E293B"),
+                Foreground = CreateBrush("#CBD5E1"),
+                Padding = new Thickness(9, 5, 9, 5),
+                Margin = new Thickness(0, 0, 6, 4)
+            };
+            revealBtn.Click += (_, _) =>
+            {
+                _practiceDeck.AnswerRevealed = true;
+                RenderPracticeView();
+            };
+
+            var prevBtn = new Button
+            {
+                Style = (Style)FindResource("FlatButtonStyle"),
+                Content = T("← 上一題", "← 上一题"),
+                Padding = new Thickness(8, 5, 8, 5),
+                Margin = new Thickness(0, 0, 4, 4)
+            };
+            prevBtn.Click += (_, _) =>
+            {
+                _practiceDeck.MovePrevious();
+                ClearPracticeFeedback();
+                RenderPracticeView();
+            };
+
+            var skipBtn = new Button
+            {
+                Style = (Style)FindResource("FlatButtonStyle"),
+                Content = T("跳過 →", "跳过 →"),
+                Padding = new Thickness(8, 5, 8, 5),
+                Margin = new Thickness(0, 0, 0, 4)
+            };
+            skipBtn.Click += (_, _) => AdvanceToNextPracticeQuestion();
+
+            controlsRow.Children.Add(hintBtn);
+            controlsRow.Children.Add(revealBtn);
+            controlsRow.Children.Add(prevBtn);
+            controlsRow.Children.Add(skipBtn);
+            cardStack.Children.Add(controlsRow);
+        }
+
+        // Dedicated Manual Mastery Removal Button
+        var masteredBtn = new Button
+        {
+            Style = (Style)FindResource("FlatButtonStyle"),
+            Content = T($"✓ 記住了，將「{target.Character}」移出難字表", $"✓ 记住了，将「{target.Character}」移出难字表"),
+            Background = CreateBrush(_practiceDeck.CurrentAnsweredCorrectly ? "#065F46" : "#1B2538"),
+            BorderBrush = CreateBrush(_practiceDeck.CurrentAnsweredCorrectly ? "#34D399" : "#334155"),
+            Foreground = CreateBrush(_practiceDeck.CurrentAnsweredCorrectly ? "#ECFDF5" : "#CBD5E1"),
+            FontSize = 14,
+            FontWeight = FontWeights.SemiBold,
+            Padding = new Thickness(12, 8, 12, 8),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            ToolTip = T("確認已記住此字拆碼後，手動從難字表移除並進入下一題", "确认已记住此字拆码后，手动从难字表移除并进入下一题")
+        };
+        masteredBtn.Click += (_, _) => RemoveCurrentMasteredHardChar(target);
+        cardStack.Children.Add(masteredBtn);
+
+        card.Child = cardStack;
+        ResultsPanel.Children.Add(card);
+
+        UpdatePracticeKeyboardState(target);
+        UpdatePracticeLiveEcho(string.Empty);
+        StatusText.Text = T(
+            $"難字拼寫練習：第 {_practiceDeck.CurrentIndex + 1}/{_practiceDeck.Count} 題（空白鍵 / Enter 送出，Tab 提示）",
+            $"难字拼写练习：第 {_practiceDeck.CurrentIndex + 1}/{_practiceDeck.Count} 题（空格 / Enter 提交，Tab 提示）");
+
+        Dispatcher.BeginInvoke(() => _practiceInputBox?.Focus());
+    }
+
+    private void RenderEmptyPracticeGuide()
+    {
+        var card = new Border
+        {
+            Background = CreateBrush("#172033"),
+            BorderBrush = CreateBrush(_practiceDeck.MasteredRemovedCount > 0 ? "#10B981" : "#25334D"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(16),
+            Margin = new Thickness(0, 6, 0, 0)
+        };
+
+        var stack = new StackPanel();
+        bool allMastered = _practiceDeck.MasteredRemovedCount > 0;
+        stack.Children.Add(new TextBlock
+        {
+            Text = allMastered
+                ? T("🎉 太棒了！難字表已全部記住並清空！", "🎉 太棒了！难字表已全部记住并清空！")
+                : T("難字表目前沒有可練習的字", "难字表当前没有可练习的字"),
+            FontSize = 16,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = CreateBrush(allMastered ? "#6EE7B7" : "#F1F5F9"),
+            Margin = new Thickness(0, 0, 0, 8)
+        });
+
+        stack.Children.Add(new TextBlock
+        {
+            Text = allMastered
+                ? T($"本次練習共答對 {_practiceDeck.CorrectCount} 題，移除了 {_practiceDeck.MasteredRemovedCount} 個已記住的難字。之後查到新難字時再加入難字表即可繼續練習。",
+                    $"本次练习共答对 {_practiceDeck.CorrectCount} 题，移除了 {_practiceDeck.MasteredRemovedCount} 个已记住的难字。之后查到新难字时再加入难字表即可继续练习。")
+                : T("請先在「查詢結果」把忘記拆碼的字加入難字表，或先匯入常見行列難字立即體驗拼寫練習。",
+                    "请先在「查询结果」把忘记拆码的字加入难字表，或先导入常见行列难字立即体验拼写练习。"),
+            FontSize = 14,
+            Foreground = CreateBrush("#94A3B8"),
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 12)
+        });
+
+        var sampleBtn = new Button
+        {
+            Style = (Style)FindResource("PrimaryButtonStyle"),
+            Content = T("匯入 10 個常見難字並開始練習", "导入 10 个常见难字并开始练习"),
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        sampleBtn.Click += (_, _) =>
+        {
+            UserDataStore.AddFavorites(_state, DefaultHardCharSamples);
+            UpdateTabLabels();
+            SaveState();
+            _practiceDeck.Reset(_state.Favorites, shuffle: _practiceShuffle);
+            ClearPracticeFeedback();
+            RenderPracticeView();
+        };
+        stack.Children.Add(sampleBtn);
+
+        card.Child = stack;
+        ResultsPanel.Children.Add(card);
+    }
+
+    private Border CreateStatPill(string text, string bgHex, string fgHex)
+    {
+        var border = new Border
+        {
+            Background = CreateBrush(bgHex),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(8, 3, 8, 3),
+            Margin = new Thickness(0, 0, 5, 3)
+        };
+        border.Child = new TextBlock
+        {
+            Text = text,
+            FontSize = 12.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = CreateBrush(fgHex)
+        };
+        return border;
+    }
+
+    private void UpdatePracticeLiveEcho(string rawInput)
+    {
+        if (_practiceLiveEchoPanel is null)
+        {
+            return;
+        }
+
+        _practiceLiveEchoPanel.Children.Clear();
+        string normalized = ArrayPracticeEvaluator.NormalizeKeyInput(rawInput);
+        if (normalized.Length == 0)
+        {
+            _practiceLiveEchoPanel.Children.Add(new TextBlock
+            {
+                Text = T("按鍵預覽：等待輸入…", "按键预览：等待输入…"),
+                FontSize = 13,
+                Foreground = CreateBrush("#64748B"),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            return;
+        }
+
+        var steps = ArrayKeyMap.ParseSteps(normalized);
+        foreach (var step in steps)
+        {
+            _practiceLiveEchoPanel.Children.Add(BuildKeyCapPill(step, isHighlighted: true, notationSize: 14, keyCapSize: 13));
+        }
+    }
+
+    private void UpdatePracticeKeyboardState(CharLookupResult target)
+    {
+        if (_practiceDeck.CurrentAnsweredCorrectly || _practiceDeck.AnswerRevealed)
+        {
+            if (target.PrimaryCode is not null)
+            {
+                HighlightKeyboard(target.Character, target.PrimaryCode);
+            }
+            return;
+        }
+
+        if (_practiceDeck.RevealedHintSteps > 0 && target.PrimaryCode is not null)
+        {
+            var partialSteps = target.PrimaryCode.Steps.Take(_practiceDeck.RevealedHintSteps).ToList();
+            string partialRaw = target.PrimaryCode.RawCode[..Math.Min(_practiceDeck.RevealedHintSteps, target.PrimaryCode.RawCode.Length)];
+            var partialEntry = new CodeEntry(
+                partialRaw,
+                CodeKind.Standard,
+                1,
+                1,
+                string.Join(" ", partialSteps.Select(s => s.ArrayNotation)),
+                string.Join(" ", partialSteps.Select(s => s.KeyCap)),
+                partialSteps);
+            HighlightKeyboard(target.Character, partialEntry, T($"前 {partialSteps.Count} 碼提示", $"前 {partialSteps.Count} 码提示"));
+            return;
+        }
+
+        HighlightKeyboard(null, null);
+        KeyboardSummaryText.Text = T(
+            "拼寫練習中（已隱藏答案，按 Tab 可逐碼提示）",
+            "拼写练习中（已隐藏答案，按 Tab 可逐码提示）");
+    }
+
+    private void SubmitPracticeAnswer()
+    {
+        if (_practiceDeck.IsEmpty || _practiceInputBox is null)
+        {
+            return;
+        }
+
+        string rawChar = _practiceDeck.CurrentCharacter!;
+        var target = _lookupService.LookupChar(rawChar, simplifiedMode: IsSimplified);
+        var eval = ArrayPracticeEvaluator.Evaluate(target, _practiceInputBox.Text, simplifiedMode: IsSimplified);
+
+        if (eval.NormalizedInput.Length == 0)
+        {
+            return;
+        }
+
+        _practiceDeck.RecordAttempt(eval.IsCorrect);
+        if (eval.IsCorrect && eval.MatchedCode is not null)
+        {
+            _practiceFeedbackIsCorrect = true;
+            _practiceFeedbackText = T(
+                $"✓ 答對了（{eval.MatchedLabel}）！按 Enter / 空白鍵 進下一題，或點下方移除此難字。",
+                $"✓ 答对了（{eval.MatchedLabel}）！按 Enter / 空格 进下一题，或点下方移除此难字。");
+            RenderPracticeView();
+            HighlightKeyboard(target.Character, eval.MatchedCode);
+        }
+        else
+        {
+            string typedNotation = ArrayKeyMap.FormatArrayNotation(eval.NormalizedInput);
+            string typedCaps = ArrayKeyMap.FormatKeyCaps(eval.NormalizedInput);
+            _practiceFeedbackIsCorrect = false;
+            _practiceFeedbackText = T(
+                $"✗ 拆碼不符（你輸入：{typedNotation} / {typedCaps}），請再試一次，或按「提示下一碼」查看提示。",
+                $"✗ 拆码不符（你输入：{typedNotation} / {typedCaps}），请再试一次，或按「提示下一码」查看提示。");
+            RenderPracticeView();
+            if (_practiceInputBox is not null)
+            {
+                _practiceInputBox.Text = eval.NormalizedInput;
+                _practiceInputBox.SelectAll();
+                _practiceInputBox.Focus();
+            }
+        }
+    }
+
+    private void RevealNextPracticeHint(CharLookupResult target)
+    {
+        if (target.PrimaryCode is null)
+        {
+            return;
+        }
+
+        int totalSteps = target.PrimaryCode.Steps.Count;
+        if (_practiceDeck.RevealedHintSteps < totalSteps)
+        {
+            _practiceDeck.RevealedHintSteps++;
+            if (_practiceDeck.RevealedHintSteps >= totalSteps)
+            {
+                _practiceDeck.AnswerRevealed = true;
+            }
+        }
+        else
+        {
+            _practiceDeck.AnswerRevealed = true;
+        }
+
+        RenderPracticeView();
+    }
+
+    private void AdvanceToNextPracticeQuestion()
+    {
+        _practiceDeck.MoveNext();
+        ClearPracticeFeedback();
+        RenderPracticeView();
+    }
+
+    private void RemoveCurrentMasteredHardChar(CharLookupResult target)
+    {
+        string? removedRaw = _practiceDeck.RemoveCurrentAsMastered();
+        if (removedRaw is not null)
+        {
+            _state.Favorites.Remove(removedRaw);
+        }
+        _state.Favorites.Remove(target.Character);
+        if (target.SourceCharacter is not null)
+        {
+            _state.Favorites.Remove(target.SourceCharacter);
+        }
+
+        UpdateTabLabels();
+        SaveState();
+        ClearPracticeFeedback();
+        RenderPracticeView();
+        StatusText.Text = T(
+            $"已記住「{target.Character}」並從難字表移除（剩餘 {_state.Favorites.Count} 字）",
+            $"已记住「{target.Character}」并从难字表移除（剩余 {_state.Favorites.Count} 字）");
+    }
+
+    private void ClearPracticeFeedback()
+    {
+        _practiceFeedbackText = string.Empty;
+        _practiceFeedbackIsCorrect = null;
+    }
+
+    private void StartPracticeFromHardButton_Click(object sender, RoutedEventArgs e)
+    {
+        _practiceDeck.Reset(_state.Favorites, shuffle: _practiceShuffle);
+        ClearPracticeFeedback();
+        PracticeTab.IsChecked = true;
     }
 
     private void RenderCharacterList(IReadOnlyList<string> chars, string emptyMessage)
@@ -1693,7 +2388,12 @@ public partial class MainWindow : Window
     {
         if (e.Key == Key.Escape)
         {
-            if (FavoritesTab.IsChecked == true && !string.IsNullOrEmpty(HardCharFilterBox.Text))
+            if (PracticeTab.IsChecked == true && _practiceInputBox is not null && !string.IsNullOrEmpty(_practiceInputBox.Text))
+            {
+                _practiceInputBox.Clear();
+                _practiceInputBox.Focus();
+            }
+            else if (FavoritesTab.IsChecked == true && !string.IsNullOrEmpty(HardCharFilterBox.Text))
             {
                 HardCharFilterBox.Clear();
                 HardCharFilterBox.Focus();
@@ -1711,7 +2411,8 @@ public partial class MainWindow : Window
         }
         else if (e.Key == Key.V && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
         {
-            if (!QueryTextBox.IsKeyboardFocusWithin && !HardCharFilterBox.IsKeyboardFocusWithin)
+            if (!QueryTextBox.IsKeyboardFocusWithin && !HardCharFilterBox.IsKeyboardFocusWithin &&
+                (_practiceInputBox is null || !_practiceInputBox.IsKeyboardFocusWithin))
             {
                 PasteClipboardAndQuery();
                 e.Handled = true;
@@ -1829,10 +2530,20 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (PracticeTab.IsChecked == true && _practiceDeck.IsEmpty && _state.Favorites.Count > 0)
+        {
+            _practiceDeck.Reset(_state.Favorites, shuffle: _practiceShuffle);
+            ClearPracticeFeedback();
+        }
+
         RenderCurrentView();
         if (FavoritesTab.IsChecked == true)
         {
             HardCharFilterBox.Focus();
+        }
+        else if (PracticeTab.IsChecked == true)
+        {
+            _practiceInputBox?.Focus();
         }
     }
 

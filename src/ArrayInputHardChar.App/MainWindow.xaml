@@ -165,17 +165,26 @@
                                      Style="{StaticResource TabPillStyle}"
                                      GroupName="ViewTab"
                                      Content="查詢結果"
+                                     Padding="9,5"
                                      IsChecked="True"
                                      Checked="ViewTab_Checked" />
                         <RadioButton x:Name="FavoritesTab"
                                      Style="{StaticResource TabPillStyle}"
                                      GroupName="ViewTab"
                                      Content="難字表 (0)"
+                                     Padding="9,5"
+                                     Checked="ViewTab_Checked" />
+                        <RadioButton x:Name="PracticeTab"
+                                     Style="{StaticResource TabPillStyle}"
+                                     GroupName="ViewTab"
+                                     Content="練習"
+                                     Padding="9,5"
                                      Checked="ViewTab_Checked" />
                         <RadioButton x:Name="HistoryTab"
                                      Style="{StaticResource TabPillStyle}"
                                      GroupName="ViewTab"
                                      Content="最近 (0)"
+                                     Padding="9,5"
                                      Checked="ViewTab_Checked" />
                     </StackPanel>
 
@@ -254,6 +263,14 @@
                     </Border>
 
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                        <Button x:Name="StartPracticeFromHardButton"
+                                Style="{StaticResource PrimaryButtonStyle}"
+                                Content="開始練習"
+                                Padding="10,5"
+                                FontSize="13"
+                                Margin="0,0,4,0"
+                                ToolTip="將難字表中的字進行行列拆碼拼寫練習"
+                                Click="StartPracticeFromHardButton_Click" />
                         <ToggleButton x:Name="QuickModeToggle"
                                       Style="{StaticResource IconToggleStyle}"
                                       Content="速查表"

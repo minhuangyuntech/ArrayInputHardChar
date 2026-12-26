@@ -206,6 +206,54 @@ RunTest("SimplifiedMode_ConvertsAndProvidesTraditionalCounterpartCode", () =>
     Assert(foundByTradCode.Count == 1 && foundByTradCode[0].Character == "龟", "Searching Traditional code jja should find 龟 in Simplified mode");
 });
 
+RunTest("PracticeEvaluator_ValidatesStandardAlternateSpecialAndCounterpart", () =>
+{
+    var yu = service.LookupChar("鬱");
+    var okYu = ArrayPracticeEvaluator.Evaluate(yu, "VOF.");
+    Assert(okYu.IsCorrect && okYu.MatchedCode?.RawCode == "vof.", "Upper-case VOF. should pass for 鬱");
+
+    var fullwidthPunct = ArrayPracticeEvaluator.Evaluate(yu, "vof。");
+    Assert(fullwidthPunct.IsCorrect, "Fullwidth 。 should normalize to . and pass for 鬱");
+
+    var wrongYu = ArrayPracticeEvaluator.Evaluate(yu, "vofa");
+    Assert(!wrongYu.IsCorrect, "Wrong code vofa should fail for 鬱");
+
+    var gui = service.LookupChar("龜");
+    var altGui = ArrayPracticeEvaluator.Evaluate(gui, "jjat");
+    Assert(altGui.IsCorrect && altGui.MatchedLabel.Contains("容錯"), "Alternate code jjat should pass as 容錯拆碼");
+
+    var zai = service.LookupChar("在");
+    var specZai = ArrayPracticeEvaluator.Evaluate(zai, "dr");
+    Assert(specZai.IsCorrect && specZai.MatchedLabel.Contains("特別"), "Special code dr should pass for 在");
+
+    var guiSimp = service.LookupChar("龜", simplifiedMode: true);
+    var tradInSimp = ArrayPracticeEvaluator.Evaluate(guiSimp, "jja.", simplifiedMode: true);
+    Assert(tradInSimp.IsCorrect && tradInSimp.MatchedLabel.Contains("繁码打简"), "Traditional code jja. should pass for 龟 in Simplified mode");
+});
+
+RunTest("PracticeDeck_NavigationStreakAndMasteredRemoval", () =>
+{
+    var deck = new PracticeDeck();
+    deck.Reset(["鬱", "龜", "囊"], shuffle: false);
+    Assert(deck.Count == 3 && deck.CurrentCharacter == "鬱", "Initial deck should start at 鬱");
+
+    deck.RecordAttempt(false);
+    Assert(deck.AttemptCount == 1 && deck.CurrentStreak == 0, "Wrong attempt resets streak");
+
+    deck.RecordAttempt(true);
+    Assert(deck.CorrectCount == 1 && deck.CurrentStreak == 1 && deck.CurrentAnsweredCorrectly, "Correct attempt increments score and streak");
+
+    string? removed = deck.RemoveCurrentAsMastered();
+    Assert(removed == "鬱", "Should remove 鬱");
+    Assert(deck.Count == 2 && deck.CurrentCharacter == "龜" && deck.MasteredRemovedCount == 1, "Deck should advance cleanly to 龜");
+
+    deck.MoveNext();
+    Assert(deck.CurrentCharacter == "囊", "MoveNext should advance to 囊");
+
+    deck.MoveNext();
+    Assert(deck.CurrentCharacter == "龜", "MoveNext should wrap around to 龜");
+});
+
 Console.WriteLine();
 Console.WriteLine($"Summary: {passed} passed, {failed} failed.");
 return failed == 0 ? 0 : 1;
